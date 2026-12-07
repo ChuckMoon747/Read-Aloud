@@ -16,12 +16,15 @@
 :root{--bg:#14161a;--card:#1e2128;--line:#2c313a;--tx:#eef0f3;--mut:#9aa3b0;--acc:#f0a830;--ok:#4cc38a;--bad:#e5645b}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-body{padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 150px)}
+body{padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 215px)}
 header{padding:16px 18px 6px;display:flex;align-items:center;gap:10px}
 header h1{font-size:20px;margin:0;flex:1}
-.tabs{display:flex;gap:6px;padding:6px 14px 10px;overflow-x:auto}
-.tab{flex:0 0 auto;background:var(--card);border:1px solid var(--line);color:var(--mut);padding:8px 11px;border-radius:20px;font-size:14px}
-.tab.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+.tabs{display:flex;justify-content:space-around;border-top:1px solid var(--line);margin:8px -14px 0;padding:6px 4px 0}
+.tab{flex:1;background:transparent;color:var(--mut);padding:4px 0;border-radius:10px;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.tab i{font-style:normal;font-size:21px;line-height:1;filter:grayscale(1);opacity:.7}
+.tab.on{color:var(--acc);font-weight:600}
+.tab.on i{filter:none;opacity:1}
+#backCur{position:fixed;right:14px;bottom:calc(env(safe-area-inset-bottom) + 200px);background:var(--acc);color:#111;font-weight:600;border-radius:22px;padding:10px 16px;box-shadow:0 4px 14px #0008;z-index:5}
 section{display:none;padding:0 14px}
 section.on{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
@@ -46,11 +49,11 @@ input[type=text],input[type=password],select{width:100%;background:#111317;color
 #reader span{border-radius:4px;transition:background .15s}
 #reader span.cur{background:rgba(240,168,48,.3);color:#fff}
 #bookTitle{font-size:17px;font-weight:700}
-.player{position:fixed;left:0;right:0;bottom:0;background:#0f1114ee;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
+.player{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#0f1114fa;backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
 .player .ctl{display:flex;justify-content:space-between;align-items:center;gap:6px}
-.player .ctl button{font-size:20px;min-width:52px;height:48px;background:transparent}
-.player .ctl .play{background:var(--acc);color:#111;border-radius:50%;min-width:60px;height:60px;font-size:24px}
-.player .meta{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-bottom:6px}
+.player .ctl button{font-size:20px;min-width:52px;height:44px;background:transparent}
+.player .ctl .play{background:var(--acc);color:#111;border-radius:50%;min-width:54px;height:54px;font-size:22px}
+.player .meta{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-bottom:6px;cursor:pointer}
 input[type=range]{accent-color:var(--acc)}
 progress{width:100%;height:4px;appearance:none;border:0;background:var(--line);border-radius:2px}
 progress::-webkit-progress-bar{background:var(--line);border-radius:2px}
@@ -60,18 +63,15 @@ progress::-webkit-progress-value{background:var(--acc);border-radius:2px}
 label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 .hidden{display:none!important}
 .tile{width:48px;height:72px;border-radius:4px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font:700 24px Georgia,serif;color:#fff}
+.packrow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.packrow input{width:22px;height:22px;margin-top:2px;accent-color:var(--acc)}
+.wordrow{display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.wordrow button{padding:6px 9px}
 #preview{max-width:100%;max-height:220px;border-radius:10px;display:block;margin:10px auto 0}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v7</span></header>
-<nav class="tabs">
-  <button class="tab" data-tab="library">Library</button>
-  <button class="tab on" data-tab="scan">Scan</button>
-  <button class="tab" data-tab="read">Read</button>
-  <button class="tab" data-tab="chapters">Chapters</button>
-  <button class="tab" data-tab="settings">Voice</button>
-</nav>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v10</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
@@ -115,7 +115,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 
 <!-- READ -->
 <section id="read">
-  <div class="card"><div id="bookTitle">No book loaded</div><div class="mut" id="bookSub">Scan a cover to begin.</div></div>
+  <div class="card"><div class="row" style="align-items:flex-start"><div style="flex:1"><div id="bookTitle">No book loaded</div><div class="mut" id="bookSub">Scan a cover to begin.</div></div><button id="fixWord" style="flex:0 0 auto;font-size:13px">✏️ Fix a word</button></div></div>
   <div class="card hidden" id="dlBox">
     <div style="font-weight:600;margin-bottom:6px">🎧 Listen smoothly</div>
     <div class="mut" style="margin-bottom:8px">Download Bella's reading of this book ahead of time. Downloaded parts play instantly — even offline. Best on Wi-Fi, plugged in, with the app open.</div>
@@ -123,8 +123,10 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
     <div class="mut" id="dlStat" style="margin:6px 0 10px"></div>
     <div class="row"><button class="btn acc" id="dlBtn">⬇ Download book audio</button><button id="dlDel" style="flex:0 0 auto">🗑</button></div>
     <details style="margin-top:12px"><summary class="mut">Faster: make it on my PC</summary>
-      <div class="mut" style="margin:8px 0">1) Send the book list to your PC. 2) Run the Read Aloud script there. 3) Import the MP3 folder back here.</div>
-      <div class="row"><button id="pcExport">📤 Send book list</button><label class="btn" for="pcImport" style="text-align:center">📥 Import MP3s</label></div>
+      <div class="mut" style="margin:8px 0">1) Send the book list to your PC. 2) Drag it onto the PC maker. 3) Import the single <b>.rapack</b> file it makes.</div>
+      <div class="row"><button id="pcExport">📤 Send book list</button><label class="btn acc" for="packImport" style="text-align:center">📦 Import audio pack</label></div>
+      <input id="packImport" type="file" class="hidden">
+      <div class="mut" style="margin-top:8px">Older way: <label for="pcImport" style="color:var(--acc);text-decoration:underline">import individual MP3s</label></div>
       <input id="pcImport" type="file" accept=".mp3,audio/mpeg" multiple class="hidden">
     </details>
   </div>
@@ -155,6 +157,20 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
     </select>
     <div class="row" style="margin-top:12px"><button id="kkTest" class="btn acc">▶︎ Test voice</button></div>
   </div>
+  <div class="card" id="pronBox">
+    <div style="font-weight:600">🗣 Pronunciation</div>
+    <div class="mut" style="margin:4px 0 8px">Teach Bella how to say names. Long-press a word while reading, then tap <b>✏️ Fix a word</b>.</div>
+    <input id="pwWord" type="text" placeholder="Word as written (e.g. Daenerys)">
+    <input id="pwSay" type="text" placeholder="Sounds like (e.g. duh-NAIR-iss)" style="margin-top:8px">
+    <div class="mut" style="margin-top:6px">Split syllables with dashes; write the <b>LOUD</b> syllable in CAPS. Sounds: ee (see) · ih (sit) · eh (bed) · ay (day) · eye (my) · ah (spa) · oh (go) · oo (food) · ow (cow) · uh (cup) · th (thin) · dh (this) · kh (k)</div>
+    <div class="row" style="margin-top:10px"><button id="pwNow">▶︎ Current</button><button id="pwHear">▶︎ My version</button></div>
+    <div class="row" style="margin-top:8px"><button id="pwSave" class="btn acc">💾 Save word</button></div>
+    <div class="mut" id="pwMsg" style="margin-top:8px"></div>
+    <div style="font-weight:600;margin-top:14px">My words</div>
+    <div id="myWords"></div>
+    <div style="font-weight:600;margin-top:14px">Name packs</div>
+    <div id="packList"></div>
+  </div>
   <div class="card">
     <label class="set">Speed: <b id="rateV">1.0×</b></label>
     <input id="rate" type="range" min="0.6" max="2" step="0.05" value="1" style="width:100%">
@@ -180,8 +196,87 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
     <button id="bFwd" title="Forward 1 sentence">↻</button>
     <button id="fChap" title="Next chapter">⏭</button>
   </div>
+  <nav class="tabs">
+    <button class="tab" data-tab="library"><i>📚</i>Library</button>
+    <button class="tab on" data-tab="scan"><i>📷</i>Scan</button>
+    <button class="tab" data-tab="read"><i>📖</i>Read</button>
+    <button class="tab" data-tab="chapters"><i>☰</i>Chapters</button>
+    <button class="tab" data-tab="settings"><i>🎙</i>Voice</button>
+  </nav>
 </div>
+<button id="backCur" class="hidden">⬇ Back to current</button>
 
+<script type="text/js-worker" id="ttsWorkerSrc">
+/* Bella's voice engine (runs in the background). Kokoro-82M via kokoro-js (Apache-2.0). */
+let tts = null, loading = null, l = null;
+try { importScripts("https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"); } catch (e) {}
+function load() {
+  if (tts) return Promise.resolve(tts);
+  if (loading) return loading;
+  loading = (async () => {
+    let mod;
+    for (const u of ["https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm", "https://esm.sh/kokoro-js@1.2.1"]) { try { mod = await import(u); break; } catch (e) {} }
+    if (!mod) throw new Error("Couldn't load the voice engine. Check your connection.");
+    tts = await mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: "q8", device: "wasm",
+      progress_callback: p => { if (p.status === "progress" && p.file && /onnx/.test(p.file)) postMessage({ type: "progress", pct: p.progress }); } });
+    postMessage({ type: "ready" });
+    return tts;
+  })();
+  loading.catch(() => { loading = null; });
+  return loading;
+}
+async function loadPhonemizer() {
+  if (l) return l;
+  const pm = await import("https://cdn.jsdelivr.net/npm/phonemizer@1.2.1/dist/phonemizer.js");
+  l = pm.phonemize; return l;
+}
+/* --- Kokoro's own text → phoneme step (copied from kokoro-js 1.2.1, Apache-2.0) so custom names can be spliced in --- */
+function o(e){if(e.includes("."))return e;if(e.includes(":")){let[a,t]=e.split(":").map(Number);return 0===t?`${a} o'clock`:t<10?`${a} oh ${t}`:`${a} ${t}`}let a=parseInt(e.slice(0,4),10);if(a<1100||a%1e3<10)return e;let t=e.slice(0,2),r=parseInt(e.slice(2,4),10),n=e.endsWith("s")?"s":"";if(a%1e3>=100&&a%1e3<=999){if(0===r)return`${t} hundred${n}`;if(r<10)return`${t} oh ${r}${n}`}return`${t} ${r}${n}`}function c(e){const a="$"===e[0]?"dollar":"pound";if(isNaN(Number(e.slice(1))))return`${e.slice(1)} ${a}s`;if(!e.includes(".")){let t="1"===e.slice(1)?"":"s";return`${e.slice(1)} ${a}${t}`}const[t,r]=e.slice(1).split("."),n=parseInt(r.padEnd(2,"0"),10);return`${t} ${a}${"1"===t?"":"s"} and ${n} ${"$"===e[0]?1===n?"cent":"cents":1===n?"penny":"pence"}`}function g(e){let[a,t]=e.split(".");return`${a} point ${t.split("").join(" ")}`}const u=new RegExp(`(\\s*[${d=';:,.!?¡¿—…"«»“”(){}[]',d.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}]+\\s*)+`,"g");var d;async function m(e,a="a",t=!0){t&&(e=function(e){return e.replace(/[‘’]/g,"'").replace(/«/g,"“").replace(/»/g,"”").replace(/[“”]/g,'"').replace(/\(/g,"«").replace(/\)/g,"»").replace(/、/g,", ").replace(/。/g,". ").replace(/！/g,"! ").replace(/，/g,", ").replace(/：/g,": ").replace(/；/g,"; ").replace(/？/g,"? ").replace(/[^\S \n]/g," ").replace(/  +/," ").replace(/(?<=\n) +(?=\n)/g,"").replace(/\bD[Rr]\.(?= [A-Z])/g,"Doctor").replace(/\b(?:Mr\.|MR\.(?= [A-Z]))/g,"Mister").replace(/\b(?:Ms\.|MS\.(?= [A-Z]))/g,"Miss").replace(/\b(?:Mrs\.|MRS\.(?= [A-Z]))/g,"Mrs").replace(/\betc\.(?! [A-Z])/gi,"etc").replace(/\b(y)eah?\b/gi,"$1e'a").replace(/\d*\.\d+|\b\d{4}s?\b|(?<!:)\b(?:[1-9]|1[0-2]):[0-5]\d\b(?!:)/g,o).replace(/(?<=\d),(?=\d)/g,"").replace(/[$£]\d+(?:\.\d+)?(?: hundred| thousand| (?:[bm]|tr)illion)*\b|[$£]\d+\.\d\d?\b/gi,c).replace(/\d*\.\d+/g,g).replace(/(?<=\d)-(?=\d)/g," to ").replace(/(?<=\d)S/g," S").replace(/(?<=[BCDFGHJ-NP-TV-Z])'?s\b/g,"'S").replace(/(?<=X')S\b/g,"s").replace(/(?:[A-Za-z]\.){2,} [a-z]/g,(e=>e.replace(/\./g,"-"))).replace(/(?<=[A-Z])\.(?=[A-Z])/gi,"-").trim()}(e));const r=function(e,a){const t=[];let r=0;for(const n of e.matchAll(a)){const a=n[0];r<n.index&&t.push({match:!1,text:e.slice(r,n.index)}),a.length>0&&t.push({match:!0,text:a}),r=n.index+a.length}return r<e.length&&t.push({match:!1,text:e.slice(r)}),t}(e,u),n="a"===a?"en-us":"en",s=(await Promise.all(r.map((async({match:e,text:a})=>e?a:(await l(a,n)).join(" "))))).join("");let i=s.replace(/kəkˈoːɹoʊ/g,"kˈoʊkəɹoʊ").replace(/kəkˈɔːɹəʊ/g,"kˈəʊkəɹəʊ").replace(/ʲ/g,"j").replace(/r/g,"ɹ").replace(/x/g,"k").replace(/ɬ/g,"l").replace(/(?<=[a-zɹː])(?=hˈʌndɹɪd)/g," ").replace(/ z(?=[;:,.!?¡¿—…"«»“” ]|$)/g,"z");return"a"===a&&(i=i.replace(/(?<=nˈaɪn)ti(?!ː)/g,"di")),i.trim()}
+/* Speak text, but say listed names exactly as given (IPA) */
+async function speakWithNames(t, text, voice, prons) {
+  await loadPhonemizer();
+  const lang = voice.startsWith("b") ? "b" : "a";
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const map = new Map(prons.map(p => [p.w.toLowerCase(), p.ipa]));
+  const re = new RegExp("(?<![\\p{L}\\p{M}'’])(" + prons.map(p => esc(p.w)).sort((a, b) => b.length - a.length).join("|") + ")((?:['’]s)?)(?![\\p{L}\\p{M}])", "giu");
+  let out = "", last = 0;
+  const add = s => { s = s.trim(); if (!s) return; out += (out && !/^[;:,.!?—…"”»)]/.test(s) ? " " : "") + s; };
+  for (const mt of text.matchAll(re)) {
+    if (mt.index > last) add(await m(text.slice(last, mt.index), lang));
+    let ipa = map.get(mt[1].toLowerCase()) || "";
+    if (mt[2]) ipa += /[szʃʒ]$|tʃ$|dʒ$/.test(ipa) ? "ɪz" : /[ptkfθ]$/.test(ipa) ? "s" : "z";
+    add(ipa); last = mt.index + mt[0].length;
+  }
+  if (last < text.length) add(await m(text.slice(last), lang));
+  const { input_ids } = t.tokenizer(out, { truncation: true });
+  return t.generate_from_ids(input_ids, { voice, speed: 1 });
+}
+function encode(f32, sr) {
+  const i16 = new Int16Array(f32.length);
+  for (let i = 0; i < f32.length; i++) { const s = Math.max(-1, Math.min(1, f32[i])); i16[i] = s < 0 ? s * 32768 : s * 32767; }
+  if (self.lamejs) {
+    const enc = new lamejs.Mp3Encoder(1, sr, 48), parts = [];
+    for (let i = 0; i < i16.length; i += 1152) { const b = enc.encodeBuffer(i16.subarray(i, i + 1152)); if (b.length) parts.push(b); }
+    const e = enc.flush(); if (e.length) parts.push(e);
+    return new Blob(parts, { type: "audio/mpeg" });
+  }
+  const b = new ArrayBuffer(44 + i16.length * 2), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + i16.length * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, i16.length * 2, true);
+  new Int16Array(b, 44).set(i16); return new Blob([b], { type: "audio/wav" });
+}
+onmessage = async e => {
+  const { id, text, voice, prons } = e.data;
+  try {
+    const t = await load();
+    if (!text) return postMessage({ id });
+    let out;
+    if (prons && prons.length) { try { out = await speakWithNames(t, text, voice, prons); } catch (err) { console.warn("custom names failed, using plain", err); } }
+    if (!out) out = await t.generate(text, { voice, speed: 1 });
+    postMessage({ id, blob: encode(out.audio, out.sampling_rate), dur: out.audio.length / out.sampling_rate });
+  } catch (err) { postMessage({ id, error: err.message || String(err) }); }
+};
+</script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
@@ -194,14 +289,31 @@ const store = {
 };
 
 /* ---------- Tabs ---------- */
+/* Bottom tab bar: switch anytime — reading keeps playing. Each tab remembers where you were scrolled. */
+const tabScroll = {}; let curTab = "scan", follow = true;
 function showTab(id) {
+  if (id === curTab) {   // tapping the tab you're on: Read → back to current sentence, others → top
+    if (id === "read") { follow = true; scrollToCur(true); } else window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  tabScroll[curTab] = window.scrollY; curTab = id;
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === id));
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === id));
-  window.scrollTo(0, 0);
-  if (id === "read") scrollToCur();
+  window.scrollTo(0, tabScroll[id] || 0);
+  if (id === "read") { if (follow) scrollToCur(true); }
+  if (id === "chapters") { const c = document.querySelector(".chap.cur"); if (c && !tabScroll.chapters) c.scrollIntoView({ block: "center" }); }
   if (id === "library") renderLibrary();
+  if (id === "settings") renderPron();
+  backCurUI();
 }
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => showTab(t.dataset.tab));
+// Follow-along pauses when you scroll the book yourself; "Back to current" brings it back
+const stopFollow = () => { if (curTab === "read" && follow) { follow = false; backCurUI(); } };
+window.addEventListener("touchmove", stopFollow, { passive: true });
+window.addEventListener("wheel", stopFollow, { passive: true });
+function backCurUI() { $("#backCur").classList.toggle("hidden", follow || curTab !== "read" || !flat.length); }
+$("#backCur").onclick = () => { follow = true; backCurUI(); scrollToCur(true); };
+$(".player .meta").onclick = () => { if (book) { follow = true; showTab("read"); scrollToCur(true); } };
 function status(msg, err) { const el = $("#scanStatus"); el.textContent = msg || ""; el.classList.toggle("err", !!err); }
 
 /* ---------- Image helpers ---------- */
@@ -566,11 +678,11 @@ function rebuild() {
   });
   updateCost();
   $("#chapList").innerHTML = "";
-  book.chapters.forEach((c, ci) => { const b = document.createElement("button"); b.className = "chap"; b.textContent = c.title; b.onclick = () => { jump(firstIdxOfChapter(ci)); showTab("read"); }; $("#chapList").appendChild(b); });
+  book.chapters.forEach((c, ci) => { const b = document.createElement("button"); b.className = "chap"; b.textContent = c.title; b.onclick = () => { follow = true; jump(firstIdxOfChapter(ci)); showTab("read"); scrollToCur(true); }; $("#chapList").appendChild(b); });
 }
 function firstIdxOfChapter(ci) { const i = flat.findIndex(f => f.ci === ci); return i < 0 ? 0 : i; }
 function loadBook(b, silent, fromDb) {
-  stop(); dl.on = false; playingChunk = -1; renderedCh = -1; book = b; rebuild();
+  stop(); dl.on = false; playingChunk = -1; renderedCh = -1; follow = true; tabScroll.read = 0; tabScroll.chapters = 0; book = b; rebuild();
   idx = Math.min(store.get("pos:" + b.id, 0), Math.max(0, flat.length - 1));
   $("#bookTitle").textContent = b.title; $("#bookSub").textContent = b.author || "";
   store.set("last", { id: b.id, title: b.title });
@@ -587,7 +699,7 @@ function render() {
     renderedCh = cur.ci; const ch = book.chapters[cur.ci], R = $("#reader"); R.innerHTML = "";
     const h = document.createElement("p"); h.innerHTML = "<b></b>"; h.firstChild.textContent = ch.title; R.appendChild(h);
     ch.paras.forEach((p, pi) => { const pe = document.createElement("p"); p.forEach((s, si) => { const sp = document.createElement("span"); sp.id = `s${pi}_${si}`; sp.textContent = s + " "; pe.appendChild(sp); }); R.appendChild(pe); });
-    R.onclick = ev => { const m = ev.target.id && ev.target.id.match(/^s(\d+)_(\d+)$/); if (m) jump(flat.findIndex(f => f.ci === renderedCh && f.pi == m[1] && f.si == m[2])); };
+    R.onclick = ev => { const m = ev.target.id && ev.target.id.match(/^s(\d+)_(\d+)$/); if (m) { follow = true; backCurUI(); jump(flat.findIndex(f => f.ci === renderedCh && f.pi == m[1] && f.si == m[2])); } };
     document.querySelectorAll(".chap").forEach((b, i) => b.classList.toggle("cur", i === cur.ci));
   }
   document.querySelectorAll("#reader span.cur").forEach(s => s.classList.remove("cur"));
@@ -598,7 +710,7 @@ function render() {
   store.set("pos:" + book.id, idx); touchMeta();
   scrollToCur();
 }
-function scrollToCur() { const el = document.querySelector("#reader span.cur"); if (el && $("#read").classList.contains("on")) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+function scrollToCur(force) { if (!follow && !force) return; const el = document.querySelector("#reader span.cur"); if (el && $("#read").classList.contains("on")) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
 
 /* Voices: rank natural/neural voices first */
 let voices = [];
@@ -650,52 +762,11 @@ function devSpeak() {
 }
 
 /* --- Kokoro runs in a background worker: UI stays smooth, audio is compressed to MP3 (~6 KB/sec) --- */
-const WORKER_SRC = `
-let tts = null, loading = null;
-try { importScripts("https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"); } catch (e) {}
-function load() {
-  if (tts) return Promise.resolve(tts);
-  if (loading) return loading;
-  loading = (async () => {
-    let mod;
-    for (const u of ["https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm", "https://esm.sh/kokoro-js@1.2.1"]) { try { mod = await import(u); break; } catch (e) {} }
-    if (!mod) throw new Error("Couldn't load the voice engine. Check your connection.");
-    tts = await mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: "q8", device: "wasm",
-      progress_callback: p => { if (p.status === "progress" && p.file && /onnx/.test(p.file)) postMessage({ type: "progress", pct: p.progress }); } });
-    postMessage({ type: "ready" });
-    return tts;
-  })();
-  loading.catch(() => { loading = null; });
-  return loading;
-}
-function encode(f32, sr) {
-  const i16 = new Int16Array(f32.length);
-  for (let i = 0; i < f32.length; i++) { const s = Math.max(-1, Math.min(1, f32[i])); i16[i] = s < 0 ? s * 32768 : s * 32767; }
-  if (self.lamejs) {
-    const enc = new lamejs.Mp3Encoder(1, sr, 48), parts = [];
-    for (let i = 0; i < i16.length; i += 1152) { const b = enc.encodeBuffer(i16.subarray(i, i + 1152)); if (b.length) parts.push(b); }
-    const e = enc.flush(); if (e.length) parts.push(e);
-    return new Blob(parts, { type: "audio/mpeg" });
-  }
-  const b = new ArrayBuffer(44 + i16.length * 2), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  w(0, "RIFF"); v.setUint32(4, 36 + i16.length * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, i16.length * 2, true);
-  new Int16Array(b, 44).set(i16); return new Blob([b], { type: "audio/wav" });
-}
-onmessage = async e => {
-  const { id, text, voice } = e.data;
-  try {
-    const t = await load();
-    if (!text) return postMessage({ id });
-    const out = await t.generate(text, { voice, speed: 1 });
-    postMessage({ id, blob: encode(out.audio, out.sampling_rate), dur: out.audio.length / out.sampling_rate });
-  } catch (err) { postMessage({ id, error: err.message || String(err) }); }
-};`;
 let ttsWorker = null, busy = false, jobId = 0;
 const jobs = [], pending = new Map();
 function getWorker() {
   if (ttsWorker) return ttsWorker;
-  ttsWorker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" })));
+  ttsWorker = new Worker(URL.createObjectURL(new Blob([$("#ttsWorkerSrc").textContent], { type: "text/javascript" })));
   ttsWorker.onmessage = e => {
     const d = e.data;
     if (d.type === "progress") { $("#kkStatus").textContent = `Downloading voice model (one time)… ${Math.round(d.pct)}%`; return; }
@@ -708,14 +779,17 @@ function getWorker() {
   return ttsWorker;
 }
 function synth(text, prio) {
-  return new Promise((res, rej) => { const j = { id: ++jobId, text, voice: voiceId(), res, rej }; prio ? jobs.unshift(j) : jobs.push(j); pump(); });
+  const f = ttsFor(text);
+  return new Promise((res, rej) => { const j = { id: ++jobId, text: f.text, src: text, prons: f.prons, voice: voiceId(), res, rej }; prio ? jobs.unshift(j) : jobs.push(j); pump(); });
 }
-function pump() { if (busy || !jobs.length) return; busy = true; const j = jobs.shift(); pending.set(j.id, j); getWorker().postMessage({ id: j.id, text: j.text, voice: j.voice }); }
+function pump() { if (busy || !jobs.length) return; busy = true; const j = jobs.shift(); pending.set(j.id, j); getWorker().postMessage({ id: j.id, text: j.text, voice: j.voice, prons: j.prons || [] }); }
 
 /* --- Saved audio (phone storage). Same voice+text → same file, so nothing is ever generated twice --- */
 const CACHE = "bella-audio-v1", CURL = "https://audio.readaloud.local/";
 async function sha(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
-async function chunkHash(k) { const c = chunks[k]; if (!c.h || c.hv !== voiceId()) { c.h = await sha(voiceId() + "|" + c.text); c.hv = voiceId(); } return c.h; }
+// Audio file name = voice + text (+ any custom pronunciations used), so fixing a name only re-makes the parts that contain it
+const chunkKey = k => voiceId() + "|" + chunks[k].text + ttsFor(chunks[k].text).sig;
+async function chunkHash(k) { const c = chunks[k]; if (!PRON) pronBuild(); const hv = voiceId() + PRON.ver; if (!c.h || c.hv !== hv) { c.h = await sha(chunkKey(k)); c.hv = hv; } return c.h; }
 let cacheP = null; const openCache = () => cacheP || (cacheP = caches.open(CACHE));
 async function saved(k) { try { return await (await openCache()).match(CURL + await chunkHash(k)); } catch { return null; } }
 async function save(k, blob, dur) {
@@ -729,7 +803,7 @@ async function ensureSaved(k, prio) {
   if (await saved(k)) return true;
   const h = await chunkHash(k);
   if (inflight.has(h)) {
-    if (prio) { const j = jobs.findIndex(j => j.text === chunks[k].text); if (j > 0) jobs.unshift(jobs.splice(j, 1)[0]); }
+    if (prio) { const j = jobs.findIndex(j => j.src === chunks[k].text); if (j > 0) jobs.unshift(jobs.splice(j, 1)[0]); }
     return inflight.get(h);
   }
   const p = (async () => { const r = await synth(chunks[k].text, prio); await save(k, r.blob, r.dur); return true; })();
@@ -796,7 +870,10 @@ async function kkSpeak(keepT) {
   const startT = keepT != null ? keepT : sentFrac(c, idx - c.start) * s.map[0].dur;
   audio.src = s.url; audio.playbackRate = +$("#rate").value;
   audio.onloadedmetadata = () => { if (startT > 0.05) audio.currentTime = startT; };
-  try { await audio.play(); } catch { stop(); return alertMsg("Tap ▶︎ to start audio."); }
+  try { await audio.play(); } catch (err) {
+    if (my !== token || (err && err.name === "AbortError")) return;   // a newer skip replaced this one — not a real stop
+    stop(); return alertMsg("Tap ▶︎ to start audio.");
+  }
   render(); setMedia();
   aheadLoop();
 }
@@ -874,7 +951,8 @@ function jump(i) {
     const e = segEntry(flat[idx].k);
     if (e) { const c = chunks[e.k]; audio.currentTime = e.start + sentFrac(c, idx - c.start) * e.dur; playingChunk = e.k; return; }
   }
-  if (!playing) { playingChunk = -1; return; }
+  playingChunk = -1;   // old track no longer matches — stop it from moving the highlight
+  if (!playing) return;
   token++; audio.pause(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setTimeout(speakCurrent, 60);
 }
 
@@ -917,7 +995,7 @@ $("#dlDel").onclick = async () => {
 /* PC route: export the book's parts list → PC makes MP3s → import them here */
 $("#pcExport").onclick = async () => {
   if (!book) return;
-  const parts = []; for (let k = 0; k < chunks.length; k++) parts.push({ file: (await chunkHash(k)) + ".mp3", text: chunks[k].text });
+  const parts = []; for (let k = 0; k < chunks.length; k++) parts.push({ file: (await chunkHash(k)) + ".mp3", text: chunks[k].text, key: chunkKey(k), say: pcSay(chunks[k].text) });
   const blob = new Blob([JSON.stringify({ app: "read-aloud", title: book.title, voice: voiceId(), parts })], { type: "application/json" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = book.title.replace(/[^\w\- ]+/g, "").slice(0, 60).trim() + ".readaloud.json"; a.click();
 };
@@ -932,6 +1010,206 @@ $("#pcImport").onchange = async e => {
     if (n % 25 === 0) dlUI(`Importing… ${n}/${files.length}`);
   }
   await updateCost(); dlUI(`Imported ${n} parts` + (skip ? ` (${skip} didn't match this book/voice)` : "") + ` — ${Math.round(dl.done / chunks.length * 100)}% ready.`);
+};
+
+/* One-file audio pack from the PC maker (.rapack): header + all MP3s back to back. Read in slices, never loaded whole. */
+$("#packImport").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const head = new Uint8Array(await f.slice(0, 12).arrayBuffer());
+    if (String.fromCharCode(...head.subarray(0, 8)) !== "RAPACK1\n") throw new Error("That isn't a Read Aloud audio pack (.rapack).");
+    const hl = new DataView(head.buffer).getUint32(8, true);
+    const meta = JSON.parse(await f.slice(12, 12 + hl).text());
+    // open the matching book from the library if a different one is showing
+    if (!book || book.title !== meta.title) {
+      const m = (await DB.all("meta")).find(x => x.title === meta.title);
+      if (m) await openFromLibrary(m.id, true);
+      else if (!book) throw new Error(`Open “${meta.title}” in the app first, then import its pack.`);
+    }
+    if (meta.voice !== voiceId()) { $("#kkVoice").value = meta.voice; store.set("kkVoice", meta.voice); }
+    const want = new Set(); for (let k = 0; k < chunks.length; k++) want.add(await chunkHash(k));
+    const c = await openCache(); let off = 12 + hl, n = 0, skip = 0, i = 0;
+    for (const p of meta.parts) {
+      const h = p.file.replace(/\.mp3$/i, "");
+      if (want.has(h)) {
+        await c.put(CURL + h, new Response(f.slice(off, off + p.size, "audio/mpeg"), { headers: { "Content-Type": "audio/mpeg", "X-Dur": String(p.dur || 0) } }));
+        n++;
+      } else skip++;
+      off += p.size;
+      if (++i % 50 === 0) dlUI(`Importing… ${i}/${meta.parts.length}`);
+    }
+    await updateCost();
+    dlUI(`Imported ${n} parts from the pack` + (skip ? ` (${skip} didn't match this book)` : "") + ` — ${Math.round(dl.done / chunks.length * 100)}% ready.`);
+    showTab("read");
+  } catch (err) { dlUI("Import failed: " + err.message); alertMsg(err.message); }
+};
+
+/* ===== Pronunciation: say fantasy names the right way =====
+   Respelling: syllables split by "-", the STRESSED one in CAPS (e.g. dih-NAIR-iss). Advanced: raw IPA in /slashes/. */
+const PACKS = {
+  asoiaf: { name: "A Song of Ice and Fire / Game of Thrones", note: "From George R.R. Martin and HBO's official guide", words: {
+    "Daenerys": "duh-NAIR-iss", "Targaryen": "tar-GAIR-ee-un", "Targaryens": "tar-GAIR-ee-unz", "Cersei": "SER-say", "Jaime": "JAY-mee",
+    "Tyrion": "TEER-ee-un", "Baratheon": "buh-RATH-ee-un", "Baratheons": "buh-RATH-ee-unz", "Theon": "THEE-on", "Khaleesi": "kuh-LEE-see",
+    "Dothraki": "doth-RAH-kee", "Westeros": "WES-ter-ohs", "Essos": "ESS-ohs", "Valyria": "vuh-LEER-ee-uh", "Valyrian": "vuh-LEER-ee-un",
+    "Meereen": "muh-REEN", "Qarth": "KORTH", "Ygritte": "ee-GRIT", "Melisandre": "mel-ih-SAN-druh", "Brienne": "bree-EN",
+    "Clegane": "klih-GAYN", "Petyr": "PEE-ter", "Baelish": "BAY-lish", "Varys": "VAIR-iss", "Arryn": "AIR-in", "Oberyn": "OH-buh-rin",
+    "Braavos": "BRAH-vohs", "Maester": "MAY-ster", "Maesters": "MAY-sterz", "Eddard": "ED-ard", "Catelyn": "KAT-lin", "Rhaegar": "RAY-gar",
+    "Aegon": "AY-gon", "Viserys": "vih-SAIR-iss", "Jorah": "JOR-uh", "Drogo": "DROH-goh", "R'hllor": "ruh-LOR", "Asshai": "ash-EYE",
+    "Missandei": "mih-SAHN-day", "Yunkai": "YUN-kye", "Astapor": "AH-stuh-por", "Arya": "AR-yuh", "Lannister": "LAN-iss-ter",
+    "Lannisters": "LAN-iss-terz", "Myr": "MEER", "Lys": "LEES", "Gendry": "JEN-dree", "Rhaenys": "RAY-neez", "Pycelle": "pye-SEL",
+    "Tywin": "TYE-win", "Euron": "YOOR-on", "Samwell": "SAM-wel", "Sandor": "SAN-dor", "Hodor": "HOH-dor", "Joffrey": "JOF-ree"
+  } },
+  lotr: { name: "The Lord of the Rings / Tolkien", note: "Follows Tolkien's rules: C = K, AU = OW, final E is spoken", words: {
+    "Sauron": "SOW-ron", "Saruman": "SAH-roo-man", "Celeborn": "KEL-eh-born", "Celebrimbor": "kel-eh-BRIM-bor", "Celebrían": "kel-eh-BREE-ahn",
+    "Galadriel": "guh-LAD-ree-el", "Legolas": "LEG-oh-las", "Aragorn": "AIR-uh-gorn", "Éowyn": "AY-oh-win", "Éomer": "AY-oh-mer",
+    "Théoden": "THAY-oh-den", "Minas Tirith": "MEE-nahs TEER-ith", "Lothlórien": "loth-LOR-ee-en", "Lórien": "LOR-ee-en", "Moria": "MOR-ee-uh",
+    "Khazad-dûm": "KAH-zahd DOOM", "Barad-dûr": "BAH-rahd DOOR", "Nazgûl": "NAHZ-gool", "Sméagol": "SMAY-uh-gol", "Mithrandir": "mith-RAN-deer",
+    "Eärendil": "ay-AIR-en-dil", "Lúthien": "LOO-thee-en", "Silmaril": "SIL-muh-ril", "Silmarils": "SIL-muh-rilz", "Silmarillion": "sil-muh-RIL-ee-on",
+    "Glorfindel": "glor-FIN-del", "Thranduil": "THRAN-doo-il", "Denethor": "DEN-eh-thor", "Faramir": "FAR-uh-meer", "Boromir": "BOR-oh-meer",
+    "Isildur": "ih-SIL-door", "Elendil": "EL-en-dil", "Anduin": "AN-doo-in", "Cirith Ungol": "KEER-ith OON-gol", "Uruk-hai": "OO-rook HYE",
+    "Smaug": "SMOWG", "Rohirrim": "roh-HEER-im", "Rohan": "ROH-han", "Edoras": "ED-or-ahs", "Fëanor": "FAY-uh-nor", "Ilúvatar": "ih-LOO-vuh-tar",
+    "Haldir": "HAL-deer", "Meriadoc": "mair-ee-AD-ok", "Orthanc": "OR-thank", "Dúnedain": "DOO-neh-dyne", "Númenor": "NOO-meh-nor",
+    "Ithilien": "ih-THIL-ee-en", "Osgiliath": "oz-GIL-ee-ath", "Gríma": "GREE-muh", "Shelob": "SHEL-ob", "Beleriand": "beh-LAIR-ee-and",
+    "Imladris": "im-LAD-ris", "Elessar": "el-ESS-ar", "Undómiel": "oon-DOH-mee-el", "Gil-galad": "gil-GAL-ad", "Dol Guldur": "dol GOOL-door",
+    "Erebor": "EH-reh-bor", "Beorn": "BAY-orn", "Morgul": "MOR-gool", "Nenya": "NEN-yuh", "Vilya": "VIL-yuh", "Narya": "NAR-yuh", "Valar": "VAH-lar"
+  } },
+  dcc: { name: "Dungeon Crawler Carl (starter)", note: "Small and unverified — names from real languages only. Add your own as you hear them.", words: {
+    "Mordecai": "MOR-duh-kye", "Bautista": "bow-TEES-tuh", "Prepotente": "preh-poh-TEN-tay", "Odette": "oh-DET", "Herrera": "heh-RAIR-uh"
+  } }
+};
+function respellToIpa(say) {
+  say = (say || "").trim(); if (/^\/.+\/$/.test(say)) return say.slice(1, -1);
+  const V = [["eye", "aɪ"], ["igh", "aɪ"], ["air", "ɛɹ"], ["eer", "ɪɹ"], ["ear", "ɪɹ"], ["oor", "ʊɹ"], ["yoo", "juː"], ["ah", "ɑː"], ["aw", "ɔː"],
+    ["ay", "eɪ"], ["ai", "eɪ"], ["ee", "iː"], ["ea", "iː"], ["eh", "ɛ"], ["er", "ER"], ["ur", "ɜːɹ"], ["ir", "ɜːɹ"], ["ew", "juː"], ["ih", "ɪ"],
+    ["oh", "oʊ"], ["oa", "oʊ"], ["oo", "uː"], ["or", "ɔːɹ"], ["ar", "ɑːɹ"], ["ow", "aʊ"], ["ou", "aʊ"], ["oy", "ɔɪ"], ["oi", "ɔɪ"], ["uh", "U"], ["ye", "aɪ"],
+    ["a", "æ"], ["e", "ɛ"], ["i", "ɪ"], ["o", "ɑ"], ["u", "U"], ["y", "aɪ"]];
+  const C = [["tch", "tʃ"], ["th", "θ"], ["dh", "ð"], ["sh", "ʃ"], ["ch", "tʃ"], ["zh", "ʒ"], ["ng", "ŋ"], ["kh", "k"], ["ph", "f"], ["wh", "w"], ["ck", "k"],
+    ["qu", "kw"], ["b", "b"], ["c", "k"], ["d", "d"], ["f", "f"], ["g", "ɡ"], ["h", "h"], ["j", "dʒ"], ["k", "k"], ["l", "l"], ["m", "m"], ["n", "n"],
+    ["p", "p"], ["q", "k"], ["r", "ɹ"], ["s", "s"], ["t", "t"], ["v", "v"], ["w", "w"], ["x", "ks"], ["z", "z"]];
+  const LONG = { a: "eɪ", e: "iː", i: "aɪ", o: "oʊ", u: "uː", y: "aɪ" };
+  const isCaps = s => /[A-Z]/.test(s) && s === s.toUpperCase();
+  const syl = (raw, stressed) => {
+    let s = raw.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z]/g, "");
+    let magic = false;
+    if (/[aeiouy][^aeiouy]+e$/.test(s) && s.length > 2) { s = s.slice(0, -1); magic = true; }
+    let out = "", i = 0, vowelDone = false;
+    while (i < s.length) {
+      if (s[i] === "y" && i === 0 && /[aeiou]/.test(s[1] || "")) { out += "j"; i++; continue; }
+      const v = !vowelDone && V.find(([k]) => s.startsWith(k, i));
+      if (v && !(v[0] === "y" && /[aeiou]/.test(s[i + 1] || ""))) {
+        let ipa = v[1];
+        if (magic && v[0].length === 1 && LONG[v[0]]) ipa = LONG[v[0]];
+        if (ipa === "U") ipa = stressed ? "ʌ" : "ə";
+        if (ipa === "ER") ipa = stressed ? "ɜːɹ" : "ɚ";
+        out += (stressed ? "ˈ" : "") + ipa; i += v[0].length; vowelDone = true; continue;
+      }
+      const c = C.find(([k]) => s.startsWith(k, i));
+      if (c) { if (!out.endsWith(c[1])) out += c[1]; i += c[0].length; continue; }
+      i++;
+    }
+    return out;
+  };
+  return say.split(/\s+/).map(word => {
+    const parts = word.split("-").filter(Boolean), any = parts.some(isCaps);
+    return parts.map(p => syl(p, isCaps(p) || (!any && parts.length === 1))).join("");
+  }).join(" ");
+}
+const stripAcc = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+let PRON = null;
+function pronUser() { return store.get("pron", {}); }
+function pronPacks() { return store.get("packs", { asoiaf: true, lotr: true, dcc: true }); }
+function pronBuild() {
+  const entries = new Map(), on = pronPacks();
+  for (const [id, p] of Object.entries(PACKS)) if (on[id]) for (const [w, say] of Object.entries(p.words)) entries.set(stripAcc(w).toLowerCase(), { word: w, say });
+  for (const [w, say] of Object.entries(pronUser())) entries.set(stripAcc(w).toLowerCase(), { word: w, say, mine: true });
+  const forms = new Set();
+  for (const e of entries.values()) { e.ipa = respellToIpa(e.say); forms.add(e.word); forms.add(stripAcc(e.word)); }
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = forms.size ? new RegExp("(?<![\\p{L}\\p{M}'’])(" + [...forms].sort((a, b) => b.length - a.length).map(esc).join("|") + ")((?:['’]s)?)(?![\\p{L}\\p{M}])", "giu") : null;
+  PRON = { entries, re, ver: Math.random().toString(36).slice(2, 8) };
+  if (book) chunks.forEach(c => c.h = null);
+}
+const ORD = { II: "the Second", III: "the Third", IV: "the Fourth", V: "the Fifth", VI: "the Sixth", VII: "the Seventh", VIII: "the Eighth", IX: "the Ninth", X: "the Tenth", XI: "the Eleventh", XII: "the Twelfth" };
+/* What Bella actually reads: names fixed + "Aegon III" → "Aegon the Third" */
+function ttsFor(text) {
+  if (!PRON) pronBuild();
+  let t = text.replace(/\b([A-Z][a-z]{2,}) (II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\b(?![.'’]?\w)/g, (m0, n, r) => `${n} ${ORD[r]}`);
+  const prons = [], sig = [];
+  if (PRON.re) for (const mt of t.matchAll(PRON.re)) {
+    const e = PRON.entries.get(stripAcc(mt[1]).toLowerCase()); if (!e) continue;
+    if (!prons.some(p => p.w === mt[1])) { prons.push({ w: mt[1], ipa: e.ipa }); sig.push(stripAcc(mt[1]).toLowerCase() + "=" + e.say); }
+  }
+  return { text: t, prons, sig: (t !== text ? "|n1" : "") + (sig.length ? "|" + sig.sort().join(";") : "") };
+}
+/* PC maker version of the same text: names as [Name](/ipa/), which the PC voice engine understands */
+function pcSay(text) {
+  const f = ttsFor(text); if (!f.prons.length) return f.text;
+  return f.text.replace(PRON.re, (all, w, poss) => {
+    const p = f.prons.find(p => p.w === w); if (!p) return all;
+    // one link per word ("Minas Tirith", "Khazad-dûm" → two links) so the PC engine lines them up; possessive 's stays outside
+    const ws = w.split(/[\s-]+/), ips = p.ipa.split(/\s+/);
+    const link = ws.length === ips.length ? ws.map((x, i) => `[${x}](/${ips[i]}/)`).join(" ") : `[${ws.join("")}](/${ips.join("")}/)`;
+    return link + poss;
+  });
+}
+
+/* --- Pronunciation screen (Voice tab) --- */
+function renderPron() {
+  if (!PRON) pronBuild();
+  const on = pronPacks();
+  $("#packList").innerHTML = "";
+  for (const [id, p] of Object.entries(PACKS)) {
+    const row = document.createElement("label"); row.className = "packrow";
+    row.innerHTML = `<input type="checkbox" ${on[id] ? "checked" : ""}><span><b></b><br><span class="mut"></span></span>`;
+    row.querySelector("b").textContent = `${p.name} (${Object.keys(p.words).length})`;
+    row.querySelector(".mut").textContent = p.note;
+    row.querySelector("input").onchange = ev => { const o = pronPacks(); o[id] = ev.target.checked; store.set("packs", o); pronChanged(); };
+    $("#packList").appendChild(row);
+  }
+  const mine = Object.entries(pronUser());
+  $("#myWords").innerHTML = mine.length ? "" : '<span class="mut">No words of your own yet.</span>';
+  for (const [w, say] of mine.sort()) {
+    const row = document.createElement("div"); row.className = "wordrow";
+    row.innerHTML = `<span style="flex:1"><b></b> → <span></span></span><button class="pv">▶︎</button><button class="ed">✏️</button><button class="rm">🗑</button>`;
+    row.querySelector("b").textContent = w; row.querySelector("span span").textContent = say;
+    row.querySelector(".pv").onclick = () => previewWord(w, say);
+    row.querySelector(".ed").onclick = () => { $("#pwWord").value = w; $("#pwSay").value = say; $("#pwWord").scrollIntoView({ block: "center" }); };
+    row.querySelector(".rm").onclick = () => { const u = pronUser(); delete u[w]; store.set("pron", u); pronChanged(); };
+    $("#myWords").appendChild(row);
+  }
+}
+async function pronChanged() {
+  pronBuild(); renderPron();
+  if (book && chunks.length) { await updateCost(); $("#pwMsg").textContent = "Saved ✓ Parts of this book with that word will be re-made with the new pronunciation."; }
+  else $("#pwMsg").textContent = "Saved ✓";
+}
+const pvAudio = new Audio();
+async function previewWord(word, say) {
+  if (engine() !== "kokoro") return alertMsg("Switch the voice engine to the free AI voice to preview.");
+  const was = playing; if (was) stop();
+  $("#pwMsg").textContent = "⏳ Bella is practicing…";
+  try {
+    const ipa = respellToIpa(say);
+    const text = `${word}. The name is ${word}.`;
+    const r = await new Promise((res, rej) => { const j = { id: ++jobId, text, src: text, prons: say ? [{ w: word, ipa }] : [], voice: voiceId(), res, rej }; jobs.unshift(j); pump(); });
+    pvAudio.src = URL.createObjectURL(r.blob); await pvAudio.play();
+    $("#pwMsg").textContent = say ? `Sounds like: ${say}` : "That's how Bella says it now.";
+  } catch (err) { $("#pwMsg").textContent = err.message; }
+}
+$("#pwHear").onclick = () => { const w = $("#pwWord").value.trim(); if (w) previewWord(w, $("#pwSay").value.trim()); };
+$("#pwNow").onclick = () => { const w = $("#pwWord").value.trim(); if (w) previewWord(w, ""); };
+$("#pwSave").onclick = () => {
+  const w = $("#pwWord").value.trim(), say = $("#pwSay").value.trim(); if (!w || !say) return ($("#pwMsg").textContent = "Fill in both boxes.");
+  const u = pronUser(); u[w] = say; store.set("pron", u); $("#pwWord").value = ""; $("#pwSay").value = ""; pronChanged();
+};
+/* Read tab: select (long-press) a word, then tap "Fix a word" */
+let lastSel = "";
+document.addEventListener("selectionchange", () => { const s = String(getSelection() || "").trim(); if (s && s.length < 40) lastSel = s; });
+$("#fixWord").onclick = () => {
+  const w = (String(getSelection() || "").trim() || lastSel).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "").replace(/['’]s$/, "");
+  showTab("settings"); $("#pwWord").value = w; $("#pwSay").value = (pronUser()[w]) || "";
+  $("#pwMsg").textContent = w ? "" : "Tip: long-press a word in the book first, then tap ✏️ Fix a word.";
+  setTimeout(() => $("#pronBox").scrollIntoView({ block: "start" }), 50);
 };
 
 /* ===== Voice settings ===== */
