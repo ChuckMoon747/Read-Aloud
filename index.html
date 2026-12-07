@@ -64,7 +64,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v6</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v7</span></header>
 <nav class="tabs">
   <button class="tab" data-tab="library">Library</button>
   <button class="tab on" data-tab="scan">Scan</button>
@@ -721,56 +721,143 @@ async function saved(k) { try { return await (await openCache()).match(CURL + aw
 async function save(k, blob, dur) {
   try { await (await openCache()).put(CURL + await chunkHash(k), new Response(blob, { headers: { "Content-Type": blob.type || "audio/mpeg", "X-Dur": String(dur || 0) } })); } catch (e) { console.warn("save failed", e); }
 }
-const memCache = new Map();   // small: just current + next few parts
-function getChunk(k, prio = true) {
-  const c = chunks[k]; if (!c) return Promise.resolve(null);
-  const key = voiceId() + "|" + k;
-  if (memCache.has(key)) return memCache.get(key);
-  const p = (async () => {
-    const hit = await saved(k);
-    if (hit) return { url: URL.createObjectURL(await hit.blob()), dur: +hit.headers.get("X-Dur") || 0 };
-    const r = await synth(c.text, prio);
-    await save(k, r.blob, r.dur);
-    return { url: URL.createObjectURL(r.blob), dur: r.dur };
-  })();
-  memCache.set(key, p); p.catch(() => memCache.delete(key));
-  while (memCache.size > 5) { const old = memCache.keys().next().value; memCache.get(old).then(r => r && URL.revokeObjectURL(r.url)).catch(() => {}); memCache.delete(old); }
+const memCache = new Map();   // (kept for older calls)
+/* Make sure a part's audio exists on the phone (generate once, never twice) */
+const inflight = new Map();
+async function ensureSaved(k, prio) {
+  if (!chunks[k]) return false;
+  if (await saved(k)) return true;
+  const h = await chunkHash(k);
+  if (inflight.has(h)) {
+    if (prio) { const j = jobs.findIndex(j => j.text === chunks[k].text); if (j > 0) jobs.unshift(jobs.splice(j, 1)[0]); }
+    return inflight.get(h);
+  }
+  const p = (async () => { const r = await synth(chunks[k].text, prio); await save(k, r.blob, r.dur); return true; })();
+  inflight.set(h, p); p.then(() => inflight.delete(h), () => inflight.delete(h));
   return p;
 }
 
+/* MP3 helper: drop tags / info headers and measure length, so parts can be joined into one long track */
+function mp3Clean(u8) {
+  let i = 0;
+  if (u8[0] === 0x49 && u8[1] === 0x44 && u8[2] === 0x33) i = 10 + ((u8[6] & 127) << 21 | (u8[7] & 127) << 14 | (u8[8] & 127) << 7 | (u8[9] & 127));
+  let end = u8.length; if (end > 128 && u8[end - 128] === 0x54 && u8[end - 127] === 0x41 && u8[end - 126] === 0x47) end -= 128;
+  const BR1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], BR2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+  const SR = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+  let start = -1, frames = 0, sr = 24000, spf = 576, first = true;
+  while (i + 4 <= end) {
+    if (u8[i] !== 0xFF || (u8[i + 1] & 0xE0) !== 0xE0) { i++; continue; }
+    const ver = (u8[i + 1] >> 3) & 3, layer = (u8[i + 1] >> 1) & 3, bri = u8[i + 2] >> 4, sri = (u8[i + 2] >> 2) & 3, pad = (u8[i + 2] >> 1) & 1;
+    if (ver === 1 || layer !== 1 || bri === 0 || bri === 15 || sri === 3) { i++; continue; }
+    sr = SR[ver][sri]; spf = ver === 3 ? 1152 : 576;
+    const len = Math.floor((ver === 3 ? 144 : 72) * (ver === 3 ? BR1 : BR2)[bri] * 1000 / sr) + pad;
+    if (len < 4) { i++; continue; }
+    if (first) {   // skip a "Xing"/"Info" header frame (it would tell iOS the wrong length)
+      first = false;
+      const s = String.fromCharCode(...u8.subarray(i + 4, Math.min(i + 64, end)));
+      if (/Xing|Info/.test(s)) { i += len; continue; }
+    }
+    if (start < 0) start = i;
+    frames++; i += len;
+  }
+  if (start < 0) return { data: u8, dur: 0 };
+  return { data: u8.subarray(start, Math.min(i, end)), dur: frames * spf / sr };
+}
+
+/* Join every ready part from here on into ONE long track (up to ~90 min).
+   iOS keeps playing a single track with the screen locked, even while the app is frozen. */
+let seg = null;
+const SEG_MAX = 90 * 60;
+async function buildSegment(k0) {
+  const bufs = [], map = []; let t = 0, k = k0;
+  for (; k < chunks.length && t < SEG_MAX; k++) {
+    const hit = await saved(k); if (!hit) break;
+    const { data, dur } = mp3Clean(new Uint8Array(await hit.arrayBuffer()));
+    const d = dur || +hit.headers.get("X-Dur") || 0; if (!d) break;
+    bufs.push(data); map.push({ k, start: t, dur: d }); t += d;
+  }
+  if (!bufs.length) return null;
+  return { url: URL.createObjectURL(new Blob(bufs, { type: "audio/mpeg" })), map, len: t, bookId: book.id, voice: voiceId() };
+}
+const segValid = () => seg && playingChunk >= 0 && seg.bookId === (book && book.id) && seg.voice === voiceId();
+const segEntry = k => seg && seg.map.find(m => m.k === k);
+
 // No word timings → estimate sentence position by its share of the characters
 const sentFrac = (c, j) => c.offs[j] / Math.max(1, c.text.length);
-async function kkSpeak() {
+async function kkSpeak(keepT) {
   const k = flat[idx].k, c = chunks[k], my = ++token;
-  $("#pChap").textContent = "Preparing voice…";
-  let res; try { res = await getChunk(k); } catch (err) { if (my === token) { stop(); alertMsg(err.message); } return; }
+  if (!(await saved(k))) $("#pChap").textContent = "Preparing voice…";
+  try { await ensureSaved(k, true); } catch (err) { if (my === token) { stop(); alertMsg(err.message); } return; }
   if (my !== token || !playing) return;
-  playingChunk = k; chunkDur = res.dur;
-  audio.src = res.url; audio.playbackRate = +$("#rate").value;
-  const frac = sentFrac(c, idx - c.start);
-  audio.onloadedmetadata = () => { if (!chunkDur || !isFinite(chunkDur)) chunkDur = audio.duration; if (frac > 0.01) audio.currentTime = frac * chunkDur; };
+  const s = await buildSegment(k);
+  if (my !== token || !playing || !s) return;
+  if (seg) URL.revokeObjectURL(seg.url);
+  seg = s; playingChunk = k; chunkDur = s.map[0].dur;
+  const startT = keepT != null ? keepT : sentFrac(c, idx - c.start) * s.map[0].dur;
+  audio.src = s.url; audio.playbackRate = +$("#rate").value;
+  audio.onloadedmetadata = () => { if (startT > 0.05) audio.currentTime = startT; };
   try { await audio.play(); } catch { stop(); return alertMsg("Tap ▶︎ to start audio."); }
-  render();
-  getChunk(k + 1).catch(() => {}); getChunk(k + 2).catch(() => {});   // prepare ahead → no gaps
+  render(); setMedia();
+  aheadLoop();
+}
+/* Keep making Bella's audio ahead of you while you listen (so there's plenty ready when you lock the phone) */
+let aheadOn = false;
+async function aheadLoop() {
+  if (aheadOn) return; aheadOn = true;
+  try {
+    while (playing && engine() === "kokoro" && book) {
+      const from = flat[idx] ? flat[idx].k : 0; let next = -1;
+      for (let k = from; k < Math.min(chunks.length, from + 150); k++) if (!(await saved(k))) { next = k; break; }
+      if (next < 0) break;
+      await ensureSaved(next, false);
+    }
+  } catch (e) { console.warn(e); }
+  aheadOn = false;
 }
 audio.ontimeupdate = () => {
-  if (!playing || playingChunk < 0 || !chunkDur) return;
-  const c = chunks[playingChunk], f = audio.currentTime / chunkDur;
+  if (!playing || !segValid()) return;
+  const t = audio.currentTime; let e = seg.map[0];
+  for (const m of seg.map) if (m.start <= t + 0.02) e = m; else break;
+  const c = chunks[e.k], f = (t - e.start) / e.dur;
   let j = 0; for (let s = 0; s < c.offs.length; s++) if (sentFrac(c, s) <= f + 0.01) j = s;
-  if (c.start + j !== idx) { idx = c.start + j; render(); }
+  playingChunk = e.k;
+  if (c.start + j !== idx) { idx = c.start + j; render(); if (j === 0) setMedia(); }
 };
 audio.onended = () => {
-  if (!playing || playingChunk < 0) return; const c = chunks[playingChunk];
-  if (c && c.end < flat.length) { const nextCh = flat[c.end].ci !== flat[c.end - 1].ci; idx = c.end; render(); nextCh ? setTimeout(speakCurrent, 700) : speakCurrent(); }
-  else stop();
+  if (!playing || !segValid()) return;
+  const last = seg.map[seg.map.length - 1].k, nxt = chunks[last].end;
+  if (nxt < flat.length) { idx = nxt; render(); speakCurrent(); } else stop();
 };
+/* When the phone locks: if more audio is ready than the current track holds, switch to a longer track at the same spot */
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "hidden" || !playing || engine() !== "kokoro" || !segValid()) return;
+  const lastK = seg.map[seg.map.length - 1].k;
+  if (seg.len >= SEG_MAX - 60 || !chunks[lastK + 1] || !(await saved(lastK + 1))) return;
+  const e = segEntry(playingChunk); if (!e) return;
+  const into = audio.currentTime - e.start;
+  const s = await buildSegment(playingChunk);
+  if (!s || !playing || s.map.length <= 1) return;
+  const old = seg; seg = s;
+  audio.src = s.url; audio.onloadedmetadata = () => { audio.currentTime = Math.max(0, into); };
+  try { await audio.play(); } catch {}
+  URL.revokeObjectURL(old.url);
+});
+function setMedia() {
+  if (!("mediaSession" in navigator) || !book || !flat[idx]) return;
+  try {
+    const art = book.cover ? [{ src: book.cover, sizes: "180x270", type: "image/jpeg" }] : [{ src: "icon-512.png", sizes: "512x512", type: "image/png" }];
+    navigator.mediaSession.metadata = new MediaMetadata({ title: book.chapters[flat[idx].ci].title, artist: book.title, album: book.author || "Read Aloud", artwork: art });
+    navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+  } catch {}
+}
 function alertMsg(m) { $("#pChap").textContent = m; status(m, true); }
 
 async function play() {
   if (!flat.length) return showTab("scan");
   playing = true; $("#bPlay").textContent = "❚❚";
-  if (engine() === "kokoro" && playingChunk === (flat[idx] || {}).k && audio.src && !audio.ended && audio.currentTime > 0) {
+  if (engine() === "kokoro" && segValid() && segEntry(flat[idx].k) && audio.src && !audio.ended && audio.currentTime > 0) {
     audio.playbackRate = +$("#rate").value; try { await audio.play(); } catch {}
+    setMedia(); aheadLoop();
   } else { if ("speechSynthesis" in window) speechSynthesis.cancel(); speakCurrent(); }
   try { wake = await navigator.wakeLock.request("screen"); } catch {}
 }
@@ -779,11 +866,15 @@ function stop() {
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   $("#bPlay").textContent = "▶︎"; if (!dl.on) { try { wake && wake.release(); } catch {} wake = null; }
   if (flat[idx]) $("#pChap").textContent = book.chapters[flat[idx].ci].title.slice(0, 40);
+  try { navigator.mediaSession.playbackState = "paused"; } catch {}
 }
 function jump(i) {
   if (!flat.length) return; idx = Math.max(0, Math.min(flat.length - 1, i)); render();
+  if (engine() === "kokoro" && segValid()) {
+    const e = segEntry(flat[idx].k);
+    if (e) { const c = chunks[e.k]; audio.currentTime = e.start + sentFrac(c, idx - c.start) * e.dur; playingChunk = e.k; return; }
+  }
   if (!playing) { playingChunk = -1; return; }
-  if (engine() === "kokoro" && playingChunk === flat[idx].k && chunkDur) { const c = chunks[playingChunk]; audio.currentTime = sentFrac(c, idx - c.start) * chunkDur; return; }
   token++; audio.pause(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setTimeout(speakCurrent, 60);
 }
 
@@ -812,7 +903,7 @@ async function dlRun() {
   for (const k of order) {
     if (!dl.on || !book) break;
     if (await saved(k)) continue;
-    try { const r = await synth(chunks[k].text, false); await save(k, r.blob, r.dur); dl.done++; dlUI(); }
+    try { await ensureSaved(k, false); dl.done++; dlUI(); }
     catch (err) { dl.on = false; dlUI(); dlUI("Paused: " + err.message); return; }
   }
   dl.on = false; await updateCost(); if (!playing) { try { wake && wake.release(); } catch {} wake = null; }
@@ -865,6 +956,7 @@ $("#bChap").onclick = () => { const c = flat[idx] ? flat[idx].ci : 0; const st =
 $("#fChap").onclick = () => { const c = flat[idx] ? flat[idx].ci : 0; if (c < book.chapters.length - 1) jump(firstIdxOfChapter(c + 1)); };
 if ("mediaSession" in navigator) {
   navigator.mediaSession.setActionHandler("play", play); navigator.mediaSession.setActionHandler("pause", stop);
+  try { navigator.mediaSession.setActionHandler("seekbackward", () => jump(idx - 2)); navigator.mediaSession.setActionHandler("seekforward", () => jump(idx + 2)); } catch {}
   try { navigator.mediaSession.setActionHandler("previoustrack", () => $("#bChap").click()); navigator.mediaSession.setActionHandler("nexttrack", () => $("#fChap").click()); } catch {}
 }
 document.addEventListener("visibilitychange", async () => { if (playing && document.visibilityState === "visible") { try { wake = await navigator.wakeLock.request("screen"); } catch {} } });
