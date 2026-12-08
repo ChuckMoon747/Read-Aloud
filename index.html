@@ -73,7 +73,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v12</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v12.1</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
@@ -103,6 +103,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
       <div class="row" style="margin-top:8px"><button id="syncNowBtn">🔄 Sync now</button><button id="syncCopy">📋 Copy key</button><button id="syncOffBtn" style="flex:0 0 auto">Off</button></div>
     </div>
   </div>
+  <div class="card hidden" id="crashNote" style="border-color:#e5645b"></div>
   <div class="card hidden" id="libEmpty"><span class="mut">No books yet. Scan a cover or open a book file — every book you open is saved here automatically.</span></div>
   <div id="libList"></div>
   <div class="card">
@@ -110,6 +111,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
     <input id="libRestore" type="file" accept=".json,application/json" class="hidden">
     <div class="row" style="margin-top:8px"><button id="clearAudio">🧹 Clear all downloaded audio</button></div>
     <div class="mut" id="storeInfo" style="margin-top:8px"></div>
+    <details style="margin-top:8px" id="diag"><summary class="mut">🛠 Diagnostics</summary><pre id="diagText" class="mut" style="white-space:pre-wrap;font-size:12px;margin:8px 0 0"></pre></details>
   </div>
 </section>
 
@@ -312,6 +314,9 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
+
+/* Diagnostics: the last few things the app did (shown in Library → Diagnostics) */
+function crumb(step) { try { const c = store.get("crumbs", []); c.push(new Date().toLocaleTimeString() + " " + step); store.set("crumbs", c.slice(-25)); } catch {} }
 
 /* ---------- Tabs ---------- */
 /* Bottom tab bar: switch anytime — reading keeps playing. Each tab remembers where you were scrolled. */
@@ -707,7 +712,9 @@ function rebuild() {
 }
 function firstIdxOfChapter(ci) { const i = flat.findIndex(f => f.ci === ci); return i < 0 ? 0 : i; }
 function loadBook(b, silent, fromDb) {
-  stop(); dl.on = false; playingChunk = -1; renderedCh = -1; follow = true; tabScroll.read = 0; tabScroll.chapters = 0; book = b; rebuild();
+  crumb("open book: " + (b.title || "").slice(0, 40));
+  stop(); dl.on = false; playingChunk = -1; renderedCh = -1;
+  try { dropSegment(); memCache.clear(); headCache.clear(); audio.removeAttribute("src"); audio.load(); } catch {} follow = true; tabScroll.read = 0; tabScroll.chapters = 0; book = b; rebuild();
   idx = Math.min(store.get("pos:" + b.id, 0), Math.max(0, flat.length - 1));
   $("#bookTitle").textContent = b.title; $("#bookSub").textContent = b.author || "";
   store.set("last", { id: b.id, title: b.title }); store.set("ptitle:" + b.id, b.title); lastSavedIdx = idx;
@@ -792,6 +799,7 @@ let ttsWorker = null, busy = false, jobId = 0;
 const jobs = [], pending = new Map();
 function getWorker() {
   if (ttsWorker) return ttsWorker;
+  crumb("voice engine starting");
   ttsWorker = new Worker(URL.createObjectURL(new Blob([$("#ttsWorkerSrc").textContent], { type: "text/javascript" })));
   ttsWorker.onmessage = e => {
     const d = e.data;
@@ -799,10 +807,18 @@ function getWorker() {
     if (d.type === "ready") { $("#kkStatus").textContent = "Voice ready ✓ (saved on this phone)"; return; }
     const j = pending.get(d.id); pending.delete(d.id); busy = false;
     if (j) d.error ? j.rej(new Error(d.error)) : j.res(d);
-    pump();
+    pump(); idleWorkerCheck();
   };
-  ttsWorker.onerror = e => { const err = new Error("Voice engine crashed: " + (e.message || "out of memory?")); pending.forEach(j => j.rej(err)); pending.clear(); jobs.splice(0).forEach(j => j.rej(err)); busy = false; ttsWorker.terminate(); ttsWorker = null; };
+  ttsWorker.onerror = e => { crumb("voice engine crashed: " + (e.message || "")); const err = new Error("Voice engine crashed: " + (e.message || "out of memory?")); pending.forEach(j => j.rej(err)); pending.clear(); jobs.splice(0).forEach(j => j.rej(err)); busy = false; ttsWorker.terminate(); ttsWorker = null; };
   return ttsWorker;
+}
+// The voice engine uses a lot of memory: shut it down when it hasn't been needed for a while (it restarts by itself)
+let idleTimer = 0;
+function idleWorkerCheck() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (ttsWorker && !busy && !jobs.length && !playing && !(typeof dl !== "undefined" && dl.on)) { ttsWorker.terminate(); ttsWorker = null; crumb("voice engine resting (memory freed)"); }
+  }, 60000);
 }
 function synth(text, prio) {
   const f = ttsFor(text);
@@ -864,21 +880,53 @@ function mp3Clean(u8) {
   return { data: u8.subarray(start, Math.min(i, end)), dur: frames * spf / sr };
 }
 
-/* Join every ready part from here on into ONE long track (up to ~90 min).
-   iOS keeps playing a single track with the screen locked, even while the app is frozen. */
+/* Join every ready part from here on into ONE long track (up to ~45 min).
+   iOS keeps playing a single track with the screen locked, even while the app is frozen.
+   Memory-light: the track is stitched from references to the saved files — no audio is copied into memory. */
 let seg = null;
-const SEG_MAX = 90 * 60;
+const SEG_MAX = 45 * 60;
+const headCache = new Map();
+// Find where the audio starts/ends inside a saved MP3 and how long it plays, reading only its first and last few KB
+async function mp3Info(blob, xdur) {
+  const size = blob.size;
+  const head = new Uint8Array(await blob.slice(0, Math.min(size, 4096)).arrayBuffer());
+  let i = 0;
+  if (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) i = 10 + ((head[6] & 127) << 21 | (head[7] & 127) << 14 | (head[8] & 127) << 7 | (head[9] & 127));
+  const BR1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], BR2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+  const SR = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+  let start = -1, len = 0, sr = 24000, spf = 576, vbr = false;
+  while (i + 4 <= head.length) {
+    if (head[i] !== 0xFF || (head[i + 1] & 0xE0) !== 0xE0) { i++; continue; }
+    const ver = (head[i + 1] >> 3) & 3, layer = (head[i + 1] >> 1) & 3, bri = head[i + 2] >> 4, sri = (head[i + 2] >> 2) & 3;
+    if (ver === 1 || layer !== 1 || bri === 0 || bri === 15 || sri === 3) { i++; continue; }
+    sr = SR[ver][sri]; spf = ver === 3 ? 1152 : 576;
+    len = (ver === 3 ? 144 : 72) * (ver === 3 ? BR1 : BR2)[bri] * 1000 / sr;
+    const tag = String.fromCharCode(...head.subarray(i + 4, Math.min(i + 64, head.length)));
+    if (/Xing|Info/.test(tag)) { vbr = /Xing/.test(tag); i += Math.floor(len) + ((head[i + 2] >> 1) & 1); continue; }   // skip the info frame
+    start = i; break;
+  }
+  if (start < 0) return null;
+  let end = size;
+  if (size > 128) { const t = new Uint8Array(await blob.slice(size - 128, size - 125).arrayBuffer()); if (t[0] === 0x54 && t[1] === 0x41 && t[2] === 0x47) end -= 128; }
+  let dur;
+  if (!vbr && Number.isInteger(len) && len > 0) dur = Math.round((end - start) / len) * spf / sr;      // constant bitrate: exact
+  else { const r = mp3Clean(new Uint8Array(await blob.arrayBuffer())); dur = r.dur || xdur; }           // rare: count frames
+  return { start, end, dur };
+}
 async function buildSegment(k0) {
-  const bufs = [], map = []; let t = 0, k = k0;
+  const parts = [], map = []; let t = 0, k = k0;
   for (; k < chunks.length && t < SEG_MAX; k++) {
     const hit = await saved(k); if (!hit) break;
-    const { data, dur } = mp3Clean(new Uint8Array(await hit.arrayBuffer()));
-    const d = dur || +hit.headers.get("X-Dur") || 0; if (!d) break;
-    bufs.push(data); map.push({ k, start: t, dur: d }); t += d;
+    const blob = await hit.blob(), h = chunks[k].h;
+    let info = headCache.get(h);
+    if (!info) { info = await mp3Info(blob, +hit.headers.get("X-Dur") || 0); if (!info || !info.dur) break; headCache.set(h, info); if (headCache.size > 3000) headCache.clear(); }
+    parts.push(blob.slice(info.start, info.end)); map.push({ k, start: t, dur: info.dur }); t += info.dur;
   }
-  if (!bufs.length) return null;
-  return { url: URL.createObjectURL(new Blob(bufs, { type: "audio/mpeg" })), map, len: t, bookId: book.id, voice: voiceId() };
+  if (!parts.length) return null;
+  crumb(`track: ${parts.length} parts, ${Math.round(t / 60)} min`);
+  return { url: URL.createObjectURL(new Blob(parts, { type: "audio/mpeg" })), map, len: t, bookId: book.id, voice: voiceId() };
 }
+function dropSegment() { if (seg) { try { URL.revokeObjectURL(seg.url); } catch {} seg = null; } }
 const segValid = () => seg && playingChunk >= 0 && seg.bookId === (book && book.id) && seg.voice === voiceId();
 const segEntry = k => seg && seg.map.find(m => m.k === k);
 
@@ -971,6 +1019,7 @@ function stop() {
   $("#bPlay").textContent = "▶︎"; if (!dl.on) { try { wake && wake.release(); } catch {} wake = null; }
   if (flat[idx]) $("#pChap").textContent = book.chapters[flat[idx].ci].title.slice(0, 40);
   try { navigator.mediaSession.playbackState = "paused"; } catch {}
+  idleWorkerCheck();
   try { if (book) { lastSavedIdx = -1; markPos(); clearTimeout(sync.timer); sync.timer = 0; syncNow(); } } catch {}
 }
 function jump(i) {
@@ -1301,11 +1350,18 @@ function touchMeta() {   // keep progress in the library list current (throttled
   metaTimer = setTimeout(async () => { try { const m = await DB.get("meta", id); if (m) { m.opened = Date.now(); m.total = flat.length; await DB.put("meta", m); } } catch {} }, 1500);
 }
 async function openFromLibrary(id, silent) {
+  store.set("bootOpen", { id, t: Date.now() });                    // if the app dies while opening, don't auto-reopen this book
+  setTimeout(() => { const g = store.get("bootOpen", null); if (g && g.id === id) store.set("bootOpen", null); }, 8000);
+  addEventListener("pagehide", () => store.set("bootOpen", null), { once: true });   // a normal close/reload isn't a crash
   const b = await DB.get("books", id); if (!b) return false;
   const m = await DB.get("meta", id) || {}; b.cover = m.cover;
   loadBook(b, silent, true); return true;
 }
 const esc = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+$("#diag") && ($("#diag").ontoggle = async () => {
+  let mem = ""; try { const e = await navigator.storage.estimate(); mem = `Storage used: ${(e.usage / 1048576).toFixed(0)} MB\n`; } catch {}
+  $("#diagText").textContent = `App ${$("#libStatus").textContent} · ${navigator.userAgent.match(/(iPhone|iPad|Macintosh|Windows)[^;)]*/)?.[0] || ""}\n${mem}Voice engine: ${ttsWorker ? "running" : "resting"} · Track: ${seg ? Math.round(seg.len / 60) + " min" : "none"}\n\nRecent activity:\n` + store.get("crumbs", []).slice().reverse().join("\n");
+});
 async function renderLibrary() {
   const box = $("#libList"); let metas = [];
   try { metas = (await DB.all("meta")).sort((a, b) => b.opened - a.opened); } catch {}
@@ -1528,7 +1584,13 @@ if (sync.token) syncNow();
   await renderLibrary();
   const last = store.get("last", null);
   let ok = false;
-  if (last) { try { ok = await openFromLibrary(last.id, true); } catch {} }
+  const crashed = store.get("bootOpen", null);
+  if (crashed && Date.now() - crashed.t < 15 * 60000) {
+    // the app closed unexpectedly while opening a book last time — don't loop; let Chuck choose
+    store.set("bootOpen", null); crumb("restarted after an unexpected close");
+    $("#crashNote").classList.remove("hidden");
+    $("#crashNote").innerHTML = "⚠️ Read Aloud closed unexpectedly last time. Tap a book below to open it again. (If it keeps happening, open <b>🛠 Diagnostics</b> at the bottom and send Claude a screenshot.)";
+  } else if (last) { try { ok = await openFromLibrary(last.id, true); } catch {} }
   if (!ok && last && last.id.startsWith("pg")) {   // older version only remembered free classics
     try { const id = last.id.slice(2); const t = await (await fetch(`https://www.gutenberg.org/cache/epub/${id}/pg${id}.txt`)).text();
       loadBook({ id: last.id, title: last.title, author: "", chapters: parseGutenberg(t) }, true); ok = true; } catch {}
