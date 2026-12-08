@@ -71,7 +71,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v10</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v11</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
@@ -1073,6 +1073,9 @@ const PACKS = {
     "Imladris": "im-LAD-ris", "Elessar": "el-ESS-ar", "Undómiel": "oon-DOH-mee-el", "Gil-galad": "gil-GAL-ad", "Dol Guldur": "dol GOOL-door",
     "Erebor": "EH-reh-bor", "Beorn": "BAY-orn", "Morgul": "MOR-gool", "Nenya": "NEN-yuh", "Vilya": "VIL-yuh", "Narya": "NAR-yuh", "Valar": "VAH-lar"
   } },
+  hp: { name: "Harry Potter", note: "Official harrypotter.com guide where it exists (Voldemort's T is silent, Hermione, Accio…); the rest as said in the films", words: {
+    "Hermione": "her-MY-oh-nee", "Voldemort": "VOL-duh-mor", "Dumbledore": "DUM-bul-dor", "Weasley": "WEEZ-lee", "Weasleys": "WEEZ-leez", "Malfoy": "MAL-foy", "Draco": "DRAY-koh", "Severus": "SEV-er-us", "Rubeus": "ROO-bee-us", "Minerva": "mih-NER-vuh", "McGonagall": "mik-GON-uh-gul", "Quirrell": "KWIH-rul", "Quirinus": "KWIH-rih-nus", "Sirius": "SEER-ee-us", "Remus": "REE-mus", "Seamus": "SHAY-mus", "Gryffindor": "GRIF-in-dor", "Slytherin": "SLITH-er-in", "Hogsmeade": "HOGZ-meed", "Azkaban": "AZ-kuh-ban", "Quidditch": "KWID-ich", "Diagon": "DY-uh-gun", "Flamel": "fluh-MEL", "Bellatrix": "BEL-uh-triks", "Lestrange": "leh-STRAYNJ", "Trelawney": "trih-LAW-nee", "Sybill": "SIB-il", "Filius": "FIL-ee-us", "Flitwick": "FLIT-wik", "Pomona": "puh-MOH-nuh", "Gilderoy": "GIL-der-oy", "Fleur": "FLER", "Delacour": "del-uh-KOOR", "Beauxbatons": "BOH-bat-aw", "Durmstrang": "DERM-strang", "Karkaroff": "KAR-kuh-rof", "Olympe": "oh-LAMP", "Maxime": "mak-SEEM", "Kreacher": "KREE-cher", "Nagini": "nuh-GEE-nee", "Horcrux": "HOR-kruks", "Horcruxes": "HOR-kruk-siz", "Nymphadora": "nim-fuh-DOR-uh", "Xenophilius": "zen-oh-FIL-ee-us", "Parvati": "PAR-vuh-tee", "Patil": "PAT-il", "Ollivander": "OL-ih-van-der", "Ollivanders": "OL-ih-van-derz", "Grindelwald": "GRIN-dul-vald", "Gellert": "GEL-ert", "Aberforth": "AB-er-forth", "Mundungus": "mun-DUNG-gus", "Umbridge": "UM-brij", "Scrimgeour": "SKRIM-jer", "Fenrir": "FEN-reer", "Lucius": "LOO-see-us", "Narcissa": "nar-SIS-uh", "Scorpius": "SKOR-pee-us", "Dursley": "DERZ-lee", "Dursleys": "DERZ-leez", "Petunia": "peh-TOON-yuh", "Firenze": "fih-REN-zee", "Godric": "GOD-rik", "Salazar": "SAL-uh-zar", "Rowena": "roh-EE-nuh", "Grimmauld": "GRIM-awld", "Pigwidgeon": "pig-WIJ-un", "Wizengamot": "WIZ-en-gam-ut", "Pensieve": "PEN-siv", "Veritaserum": "VAIR-ih-tuh-seer-um", "Legilimency": "luh-JIL-ih-men-see", "Legilimens": "luh-JIL-ih-menz", "Occlumency": "OK-loo-men-see", "Animagus": "AN-ih-may-gus", "Animagi": "AN-ih-may-jye", "Patronus": "puh-TROH-nus", "Dementor": "dih-MEN-ter", "Dementors": "dih-MEN-terz", "Thestral": "THES-trul", "Thestrals": "THES-trulz", "Amortentia": "am-or-TEN-shuh", "Skele-Gro": "SKEL-ee-groh", "Polyjuice": "POL-ee-joos", "Felix Felicis": "FEE-liks fuh-LEE-sis", "Morsmordre": "MORZ-mor-druh", "Accio": "AH-kee-oh", "Alohomora": "uh-loh-huh-MOR-uh", "Avada Kedavra": "uh-VAH-duh keh-DAV-ruh", "Crucio": "KROO-see-oh", "Cruciatus": "kroo-see-AH-tus", "Imperio": "im-PEER-ee-oh", "Imperius": "im-PEER-ee-us", "Expelliarmus": "ex-pel-ee-AR-mus", "Expecto Patronum": "ex-PEK-toh puh-TROH-num", "Wingardium Leviosa": "win-GAR-dee-um lev-ee-OH-suh", "Lumos": "LOO-mos", "Obliviate": "oh-BLIV-ee-ayt", "Petrificus Totalus": "peh-TRIF-ih-kus toh-TAH-lus", "Stupefy": "STOO-puh-fye", "Riddikulus": "rih-DIK-yuh-lus", "Sectumsempra": "sek-tum-SEM-pruh", "Expulso": "ex-PUL-soh", "Sonorus": "soh-NOR-us", "Muffliato": "muf-lee-AH-toh", "Reducto": "rih-DUK-toh", "Episkey": "eh-PIS-kee", "Galleons": "GAL-ee-unz", "Knuts": "NUTS", "Sickles": "SIK-ulz"
+  } },
   dcc: { name: "Dungeon Crawler Carl (starter)", note: "Small and unverified — names from real languages only. Add your own as you hear them.", words: {
     "Mordecai": "MOR-duh-kye", "Bautista": "bow-TEES-tuh", "Prepotente": "preh-poh-TEN-tay", "Odette": "oh-DET", "Herrera": "heh-RAIR-uh"
   } }
@@ -1117,7 +1120,7 @@ function respellToIpa(say) {
 const stripAcc = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
 let PRON = null;
 function pronUser() { return store.get("pron", {}); }
-function pronPacks() { return store.get("packs", { asoiaf: true, lotr: true, dcc: true }); }
+function pronPacks() { const o = store.get("packs", {}); for (const k of Object.keys(PACKS)) if (!(k in o)) o[k] = true; return o; }
 function pronBuild() {
   const entries = new Map(), on = pronPacks();
   for (const [id, p] of Object.entries(PACKS)) if (on[id]) for (const [w, say] of Object.entries(p.words)) entries.set(stripAcc(w).toLowerCase(), { word: w, say });
