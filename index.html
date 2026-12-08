@@ -67,17 +67,41 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 .packrow input{width:22px;height:22px;margin-top:2px;accent-color:var(--acc)}
 .wordrow{display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .wordrow button{padding:6px 9px}
+#syncToast{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 196px);background:#25303f;border:1px solid #3d5470;color:var(--tx);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;z-index:6;box-shadow:0 6px 18px #0009;font-size:14px}
+#syncToast.hidden{display:none}
 #preview{max-width:100%;max-height:220px;border-radius:10px;display:block;margin:10px auto 0}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v11</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v12</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
   <div class="card hidden" id="installTip" style="border-color:var(--acc)">
     <b>📲 Install as an app</b>
     <div class="mut" style="margin-top:4px">Tap Safari's <b>Share</b> button → <b>Add to Home Screen</b>. It opens full-screen, works offline, and keeps your library.<br>Note: Safari and the installed app keep separate libraries — use the app from now on (Backup → Restore moves books across).</div>
+  </div>
+  <div class="card" id="syncBox">
+    <div style="font-weight:600">☁️ Sync across devices</div>
+    <div class="mut" style="margin:4px 0 8px">Keeps your place in every book, your pronunciation fixes and voice settings the same on your iPhone, iPad, Mac and PC.</div>
+    <div id="syncOff">
+      <div class="row"><input id="syncKey" type="password" placeholder="Paste your GitHub sync key" autocomplete="off"><button id="syncConnect" class="btn acc" style="flex:0 0 auto">Connect</button></div>
+      <div class="mut" id="syncMsg" style="margin-top:6px"></div>
+      <details style="margin-top:6px"><summary class="mut">How do I get a sync key? (one time, 2 minutes)</summary>
+        <ol class="mut" style="padding-left:18px;margin:8px 0">
+          <li>On github.com: your picture → <b>Settings</b> → <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Tokens (classic)</b> → <b>Generate new token (classic)</b>.</li>
+          <li>Note: <i>Read Aloud sync</i>. Expiration: <b>No expiration</b> (or 1 year).</li>
+          <li>Tick <b>only</b> the box called <b>gist</b>. Nothing else.</li>
+          <li>Generate, copy the key (starts with <b>ghp_</b>), paste it above, tap Connect.</li>
+          <li>On your other devices: paste the same key. (Mac/iPad/iPhone: copy on one, paste on another.)</li>
+        </ol>
+        <div class="mut">The key can only read/write private notes (“gists”) — not your projects. It's saved only on your devices.</div>
+      </details>
+    </div>
+    <div id="syncOn" class="hidden">
+      <div id="syncStatus" class="mut"></div>
+      <div class="row" style="margin-top:8px"><button id="syncNowBtn">🔄 Sync now</button><button id="syncCopy">📋 Copy key</button><button id="syncOffBtn" style="flex:0 0 auto">Off</button></div>
+    </div>
   </div>
   <div class="card hidden" id="libEmpty"><span class="mut">No books yet. Scan a cover or open a book file — every book you open is saved here automatically.</span></div>
   <div id="libList"></div>
@@ -205,6 +229,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
   </nav>
 </div>
 <button id="backCur" class="hidden">⬇ Back to current</button>
+<div id="syncToast" class="hidden"><span id="syncToastMsg" style="flex:1"></span><button id="syncUndo" style="flex:0 0 auto">Undo</button></div>
 
 <script type="text/js-worker" id="ttsWorkerSrc">
 /* Bella's voice engine (runs in the background). Kokoro-82M via kokoro-js (Apache-2.0). */
@@ -685,7 +710,8 @@ function loadBook(b, silent, fromDb) {
   stop(); dl.on = false; playingChunk = -1; renderedCh = -1; follow = true; tabScroll.read = 0; tabScroll.chapters = 0; book = b; rebuild();
   idx = Math.min(store.get("pos:" + b.id, 0), Math.max(0, flat.length - 1));
   $("#bookTitle").textContent = b.title; $("#bookSub").textContent = b.author || "";
-  store.set("last", { id: b.id, title: b.title });
+  store.set("last", { id: b.id, title: b.title }); store.set("ptitle:" + b.id, b.title); lastSavedIdx = idx;
+  setTimeout(() => syncNow(), 50);
   render();
   if (fromDb) touchMeta(); else if (b.chapters.length) saveBook(b);
   if (!silent) { status(`Loaded — ${b.chapters.length} chapters.` + (idx ? " Resuming where you left off." : "")); showTab("read"); }
@@ -707,7 +733,7 @@ function render() {
   $("#pChap").textContent = book.chapters[cur.ci].title.slice(0, 40);
   $("#prog").value = flat.length > 1 ? idx / (flat.length - 1) : 0;
   $("#pPct").textContent = Math.round($("#prog").value * 100) + "%";
-  store.set("pos:" + book.id, idx); touchMeta();
+  store.set("pos:" + book.id, idx); touchMeta(); try { markPos(); } catch {}
   scrollToCur();
 }
 function scrollToCur(force) { if (!follow && !force) return; const el = document.querySelector("#reader span.cur"); if (el && $("#read").classList.contains("on")) el.scrollIntoView({ block: "center", behavior: "smooth" }); }
@@ -731,7 +757,7 @@ function loadVoices() {
 if ("speechSynthesis" in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 $("#voiceSel").onchange = e => store.set("voice", e.target.value);
 $("#rate").value = store.get("rate", 1); $("#rateV").textContent = (+$("#rate").value).toFixed(2).replace(/0$/, "") + "×";
-$("#rate").oninput = e => { store.set("rate", +e.target.value); audio.playbackRate = +e.target.value; $("#rateV").textContent = (+e.target.value).toFixed(2).replace(/0$/, "") + "×"; };
+$("#rate").oninput = e => { store.set("rate", +e.target.value); store.set("setT", Date.now()); syncSoon(); audio.playbackRate = +e.target.value; $("#rateV").textContent = (+e.target.value).toFixed(2).replace(/0$/, "") + "×"; };
 $("#sleep").onchange = e => { sleepAt = +e.target.value ? Date.now() + e.target.value * 60000 : 0; };
 $("#testVoice").onclick = () => { speechSynthesis.cancel(); speechSynthesis.speak(utter("Hi Chuck. This is how your books will sound.")); };
 
@@ -931,6 +957,7 @@ function alertMsg(m) { $("#pChap").textContent = m; status(m, true); }
 
 async function play() {
   if (!flat.length) return showTab("scan");
+  if (!playing && !segValid()) await syncBeforePlay();
   playing = true; $("#bPlay").textContent = "❚❚";
   if (engine() === "kokoro" && segValid() && segEntry(flat[idx].k) && audio.src && !audio.ended && audio.currentTime > 0) {
     audio.playbackRate = +$("#rate").value; try { await audio.play(); } catch {}
@@ -944,6 +971,7 @@ function stop() {
   $("#bPlay").textContent = "▶︎"; if (!dl.on) { try { wake && wake.release(); } catch {} wake = null; }
   if (flat[idx]) $("#pChap").textContent = book.chapters[flat[idx].ci].title.slice(0, 40);
   try { navigator.mediaSession.playbackState = "paused"; } catch {}
+  try { if (book) { lastSavedIdx = -1; markPos(); clearTimeout(sync.timer); sync.timer = 0; syncNow(); } } catch {}
 }
 function jump(i) {
   if (!flat.length) return; idx = Math.max(0, Math.min(flat.length - 1, i)); render();
@@ -1182,6 +1210,7 @@ function renderPron() {
   }
 }
 async function pronChanged() {
+  store.set("pronT", Date.now()); syncSoon();
   pronBuild(); renderPron();
   if (book && chunks.length) { await updateCost(); $("#pwMsg").textContent = "Saved ✓ Parts of this book with that word will be re-made with the new pronunciation."; }
   else $("#pwMsg").textContent = "Saved ✓";
@@ -1219,8 +1248,8 @@ $("#fixWord").onclick = () => {
 $("#engine").value = store.get("engine", "kokoro");
 $("#kkVoice").value = store.get("kkVoice", "af_bella");
 function toggleEngine() { const e = engine(); $("#kkBox").classList.toggle("hidden", e !== "kokoro"); $("#devBox").classList.toggle("hidden", e === "kokoro"); }
-$("#engine").onchange = e => { stop(); playingChunk = -1; store.set("engine", e.target.value); toggleEngine(); };
-$("#kkVoice").onchange = e => { stop(); playingChunk = -1; memCache.clear(); store.set("kkVoice", e.target.value); updateCost(); };
+$("#engine").onchange = e => { stop(); playingChunk = -1; store.set("engine", e.target.value); store.set("setT", Date.now()); syncSoon(); toggleEngine(); };
+$("#kkVoice").onchange = e => { stop(); playingChunk = -1; memCache.clear(); store.set("kkVoice", e.target.value); store.set("setT", Date.now()); syncSoon(); updateCost(); };
 $("#kkTest").onclick = async () => {
   stop(); playingChunk = -1; const b = $("#kkTest"); b.textContent = "⏳ Generating…";
   try {
@@ -1327,6 +1356,171 @@ $("#clearAudio").onclick = async () => {
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) $("#installTip").classList.remove("hidden");
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+/* ===== Sync across devices (private GitHub Gist) =====
+   One private note in your GitHub account holds: your place in every book, pronunciation fixes, voice settings.
+   Each device reads it when opened / before playing, and writes it when you pause, switch away, or every ~30 s. */
+const SYNC_FILE = "readaloud-sync.json", SYNC_DESC = "Read Aloud sync (private) — reading positions, pronunciation fixes, settings";
+const sync = { token: store.get("syncToken", ""), gist: store.get("syncGist", ""), remote: null, lastPull: 0, timer: 0, running: null, undo: null };
+function devName() {
+  const u = navigator.userAgent;
+  if (/iPhone/.test(u)) return "iPhone";
+  if (/iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/Macintosh/.test(u)) return "Mac"; if (/Windows/.test(u)) return "PC"; if (/Android/.test(u)) return "Android"; return "another device";
+}
+async function gh(path, opt = {}) {
+  const r = await fetch("https://api.github.com" + path, { ...opt, cache: "no-store",
+    headers: { Authorization: "Bearer " + sync.token, Accept: "application/vnd.github+json", ...(opt.body ? { "Content-Type": "application/json" } : {}) } });
+  if (r.status === 401) throw new Error("GitHub didn't accept the sync key — check it, or make a new one.");
+  if (r.status === 403 || r.status === 404) throw new Error("The sync key needs the “gist” permission.");
+  if (!r.ok) throw new Error("GitHub error " + r.status);
+  return r.status === 204 ? null : r.json();
+}
+async function syncGistId() {
+  if (sync.gist) return sync.gist;
+  for (let page = 1; page <= 5; page++) {
+    const list = await gh(`/gists?per_page=100&page=${page}`);
+    const g = list.find(g => g.files && g.files[SYNC_FILE]);
+    if (g) { sync.gist = g.id; store.set("syncGist", g.id); return g.id; }
+    if (list.length < 100) break;
+  }
+  const g = await gh("/gists", { method: "POST", body: JSON.stringify({ description: SYNC_DESC, public: false, files: { [SYNC_FILE]: { content: JSON.stringify({ v: 1, positions: {} }) } } }) });
+  sync.gist = g.id; store.set("syncGist", g.id); return g.id;
+}
+async function syncRead() {
+  let g;
+  try { g = await gh("/gists/" + await syncGistId()); }
+  catch (e) { if (/permission/.test(e.message) && sync.gist) { sync.gist = ""; store.set("syncGist", ""); g = await gh("/gists/" + await syncGistId()); } else throw e; }
+  const f = g.files[SYNC_FILE]; if (!f) return { v: 1, positions: {} };
+  let txt = f.content; if (f.truncated) txt = await (await fetch(f.raw_url, { cache: "no-store" })).text();
+  try { const d = JSON.parse(txt); d.positions = d.positions || {}; return d; } catch { return { v: 1, positions: {} }; }
+}
+/* What this device knows (with times, so the newest wins) */
+function syncLocal() {
+  const positions = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i); if (!k.startsWith("posT:")) continue;
+      const id = k.slice(5);
+      positions[id] = { idx: store.get("pos:" + id, 0), t: store.get(k, 0), dev: devName(), title: store.get("ptitle:" + id, ""), ch: store.get("pch:" + id, "") };
+    }
+  } catch {}
+  return {
+    v: 1, positions,
+    pron: { user: pronUser(), packs: pronPacks(), t: store.get("pronT", 0) },
+    settings: { engine: store.get("engine", "kokoro"), kkVoice: store.get("kkVoice", "af_bella"), rate: store.get("rate", 1), t: store.get("setT", 0) }
+  };
+}
+function syncMerge(a, b) {
+  const out = { v: 1, positions: { ...(a.positions || {}) } };
+  for (const [id, p] of Object.entries(b.positions || {})) if (!out.positions[id] || (p.t || 0) > (out.positions[id].t || 0)) out.positions[id] = p;
+  for (const k of ["pron", "settings"]) out[k] = ((b[k] && b[k].t) || 0) > ((a[k] && a[k].t) || 0) ? b[k] : (a[k] || b[k]);
+  out.updated = Date.now();
+  return out;
+}
+const fmtAgo = t => { const s = (Date.now() - t) / 1000; return s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(t).toLocaleDateString(); };
+/* Bring in anything newer from the other devices */
+function syncApply(m) {
+  // settings
+  if (m.settings && m.settings.t > store.get("setT", 0)) {
+    const s = m.settings;
+    store.set("engine", s.engine); store.set("kkVoice", s.kkVoice); store.set("rate", s.rate); store.set("setT", s.t);
+    $("#engine").value = s.engine; $("#kkVoice").value = s.kkVoice; $("#rate").value = s.rate;
+    $("#rateV").textContent = (+s.rate).toFixed(2).replace(/0$/, "") + "×"; audio.playbackRate = +s.rate; toggleEngine();
+  }
+  // pronunciation fixes
+  if (m.pron && m.pron.t > store.get("pronT", 0)) {
+    store.set("pron", m.pron.user || {}); store.set("packs", m.pron.packs || {}); store.set("pronT", m.pron.t);
+    pronBuild(); if (curTab === "settings") renderPron();
+  }
+  // reading positions
+  for (const [id, p] of Object.entries(m.positions || {})) {
+    if ((p.t || 0) <= store.get("posT:" + id, 0)) continue;
+    const isOpen = book && book.id === id;
+    if (isOpen && playing) continue;                   // you're listening here right now — this device wins
+    if (isOpen) {
+      const before = idx, target = Math.max(0, Math.min(flat.length - 1, p.idx));
+      store.set("posT:" + id, p.t);
+      if (target !== before) {
+        jump(target); lastSavedIdx = idx; store.set("posT:" + id, p.t);
+        sync.undo = { id, idx: before };
+        toast(`☁️ Picked up where you left off on ${p.dev}${p.ch ? " — " + p.ch : ""} (${fmtAgo(p.t)})`, true);
+      }
+    } else { store.set("pos:" + id, p.idx); store.set("posT:" + id, p.t); if (p.title) store.set("ptitle:" + id, p.title); if (p.ch) store.set("pch:" + id, p.ch); }
+  }
+}
+async function syncNow(opts = {}) {
+  if (!sync.token || !navigator.onLine) return;
+  if (sync.running) return sync.running;
+  sync.running = (async () => {
+    try {
+      $("#syncStatus").textContent = "☁️ Syncing…";
+      const remote = await syncRead();
+      sync.lastPull = Date.now();
+      syncApply(remote);
+      const merged = syncMerge(remote, syncLocal());
+      sync.remote = merged;
+      const changed = JSON.stringify({ ...merged, updated: 0 }) !== JSON.stringify({ ...remote, updated: 0 });
+      if (changed) await gh("/gists/" + sync.gist, { method: "PATCH", body: JSON.stringify({ files: { [SYNC_FILE]: { content: JSON.stringify(merged) } } }) });
+      store.set("syncAt", Date.now()); syncUI();
+    } catch (e) { $("#syncStatus").textContent = "⚠️ " + e.message; }
+  })();
+  try { await sync.running; } finally { sync.running = null; }
+}
+/* Last-moment save when you leave the app (one quick write, no waiting) */
+function syncFlush() {
+  if (!sync.token || !sync.gist || !sync.remote) return;
+  const merged = syncMerge(sync.remote, syncLocal()); sync.remote = merged;
+  try { fetch("https://api.github.com/gists/" + sync.gist, { method: "PATCH", keepalive: true,
+    headers: { Authorization: "Bearer " + sync.token, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+    body: JSON.stringify({ files: { [SYNC_FILE]: { content: JSON.stringify(merged) } } }) }).catch(() => {}); } catch {}
+}
+function syncSoon() { if (!sync.token || sync.timer) return; sync.timer = setTimeout(() => { sync.timer = 0; syncNow(); }, playing ? 30000 : 5000); }
+let lastSavedIdx = -1;
+function markPos() {   // called whenever your place changes
+  if (!book || idx === lastSavedIdx) return;
+  lastSavedIdx = idx; store.set("posT:" + book.id, Date.now());
+  store.set("pch:" + book.id, (book.chapters[flat[idx].ci] || {}).title || "");
+  syncSoon();
+}
+function toast(msg, withUndo) {
+  $("#syncToastMsg").textContent = msg; $("#syncUndo").classList.toggle("hidden", !withUndo);
+  $("#syncToast").classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => $("#syncToast").classList.add("hidden"), 9000);
+}
+$("#syncUndo").onclick = () => {
+  const u = sync.undo; $("#syncToast").classList.add("hidden");
+  if (u && book && book.id === u.id) { jump(u.idx); lastSavedIdx = -1; markPos(); }
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { if (book) { lastSavedIdx = -1; markPos(); } syncFlush(); }
+  else if (Date.now() - sync.lastPull > 10000) syncNow();
+});
+addEventListener("pagehide", syncFlush);
+addEventListener("online", () => syncNow());
+/* Before playing: grab the newest spot (waits at most ~2.5 s, then plays anyway) */
+async function syncBeforePlay() {
+  if (!sync.token || Date.now() - sync.lastPull < 20000) return;
+  await Promise.race([syncNow(), new Promise(r => setTimeout(r, 2500))]);
+}
+/* --- Sync card (Library tab) --- */
+function syncUI() {
+  const on = !!sync.token;
+  $("#syncOff").classList.toggle("hidden", on); $("#syncOn").classList.toggle("hidden", !on);
+  const at = store.get("syncAt", 0);
+  if (on && !$("#syncStatus").textContent.startsWith("⚠️")) $("#syncStatus").textContent = `✅ Synced ${at ? fmtAgo(at) : "—"} · this device: ${devName()}`;
+}
+$("#syncConnect").onclick = async () => {
+  const k = $("#syncKey").value.trim(); if (!k) return;
+  sync.token = k; sync.gist = ""; store.set("syncGist", "");
+  $("#syncStatus").textContent = "Connecting…"; $("#syncOff").classList.add("hidden"); $("#syncOn").classList.remove("hidden");
+  try { await gh("/gists?per_page=1"); store.set("syncToken", k); $("#syncKey").value = ""; await syncNow(); toast("☁️ Sync is on for this " + devName() + ".", false); }
+  catch (e) { sync.token = ""; syncUI(); $("#syncMsg").textContent = "⚠️ " + e.message; }
+};
+$("#syncNowBtn").onclick = () => { sync.lastPull = 0; syncNow(); };
+$("#syncCopy").onclick = async () => { try { await navigator.clipboard.writeText(sync.token); toast("📋 Key copied — paste it into the app on your other device.", false); } catch { prompt("Copy this key:", sync.token); } };
+$("#syncOffBtn").onclick = () => { if (!confirm("Turn off sync on this device? (Your place stays saved here and in GitHub.)")) return; sync.token = ""; store.set("syncToken", ""); syncUI(); };
+syncUI();
+if (sync.token) syncNow();
 
 /* ===== Start: reopen the last book ===== */
 (async () => {
