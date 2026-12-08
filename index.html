@@ -73,7 +73,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v12.1</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v12.2</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
@@ -260,21 +260,13 @@ async function loadPhonemizer() {
 /* --- Kokoro's own text → phoneme step (copied from kokoro-js 1.2.1, Apache-2.0) so custom names can be spliced in --- */
 function o(e){if(e.includes("."))return e;if(e.includes(":")){let[a,t]=e.split(":").map(Number);return 0===t?`${a} o'clock`:t<10?`${a} oh ${t}`:`${a} ${t}`}let a=parseInt(e.slice(0,4),10);if(a<1100||a%1e3<10)return e;let t=e.slice(0,2),r=parseInt(e.slice(2,4),10),n=e.endsWith("s")?"s":"";if(a%1e3>=100&&a%1e3<=999){if(0===r)return`${t} hundred${n}`;if(r<10)return`${t} oh ${r}${n}`}return`${t} ${r}${n}`}function c(e){const a="$"===e[0]?"dollar":"pound";if(isNaN(Number(e.slice(1))))return`${e.slice(1)} ${a}s`;if(!e.includes(".")){let t="1"===e.slice(1)?"":"s";return`${e.slice(1)} ${a}${t}`}const[t,r]=e.slice(1).split("."),n=parseInt(r.padEnd(2,"0"),10);return`${t} ${a}${"1"===t?"":"s"} and ${n} ${"$"===e[0]?1===n?"cent":"cents":1===n?"penny":"pence"}`}function g(e){let[a,t]=e.split(".");return`${a} point ${t.split("").join(" ")}`}const u=new RegExp(`(\\s*[${d=';:,.!?¡¿—…"«»“”(){}[]',d.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}]+\\s*)+`,"g");var d;async function m(e,a="a",t=!0){t&&(e=function(e){return e.replace(/[‘’]/g,"'").replace(/«/g,"“").replace(/»/g,"”").replace(/[“”]/g,'"').replace(/\(/g,"«").replace(/\)/g,"»").replace(/、/g,", ").replace(/。/g,". ").replace(/！/g,"! ").replace(/，/g,", ").replace(/：/g,": ").replace(/；/g,"; ").replace(/？/g,"? ").replace(/[^\S \n]/g," ").replace(/  +/," ").replace(/(?<=\n) +(?=\n)/g,"").replace(/\bD[Rr]\.(?= [A-Z])/g,"Doctor").replace(/\b(?:Mr\.|MR\.(?= [A-Z]))/g,"Mister").replace(/\b(?:Ms\.|MS\.(?= [A-Z]))/g,"Miss").replace(/\b(?:Mrs\.|MRS\.(?= [A-Z]))/g,"Mrs").replace(/\betc\.(?! [A-Z])/gi,"etc").replace(/\b(y)eah?\b/gi,"$1e'a").replace(/\d*\.\d+|\b\d{4}s?\b|(?<!:)\b(?:[1-9]|1[0-2]):[0-5]\d\b(?!:)/g,o).replace(/(?<=\d),(?=\d)/g,"").replace(/[$£]\d+(?:\.\d+)?(?: hundred| thousand| (?:[bm]|tr)illion)*\b|[$£]\d+\.\d\d?\b/gi,c).replace(/\d*\.\d+/g,g).replace(/(?<=\d)-(?=\d)/g," to ").replace(/(?<=\d)S/g," S").replace(/(?<=[BCDFGHJ-NP-TV-Z])'?s\b/g,"'S").replace(/(?<=X')S\b/g,"s").replace(/(?:[A-Za-z]\.){2,} [a-z]/g,(e=>e.replace(/\./g,"-"))).replace(/(?<=[A-Z])\.(?=[A-Z])/gi,"-").trim()}(e));const r=function(e,a){const t=[];let r=0;for(const n of e.matchAll(a)){const a=n[0];r<n.index&&t.push({match:!1,text:e.slice(r,n.index)}),a.length>0&&t.push({match:!0,text:a}),r=n.index+a.length}return r<e.length&&t.push({match:!1,text:e.slice(r)}),t}(e,u),n="a"===a?"en-us":"en",s=(await Promise.all(r.map((async({match:e,text:a})=>e?a:(await l(a,n)).join(" "))))).join("");let i=s.replace(/kəkˈoːɹoʊ/g,"kˈoʊkəɹoʊ").replace(/kəkˈɔːɹəʊ/g,"kˈəʊkəɹəʊ").replace(/ʲ/g,"j").replace(/r/g,"ɹ").replace(/x/g,"k").replace(/ɬ/g,"l").replace(/(?<=[a-zɹː])(?=hˈʌndɹɪd)/g," ").replace(/ z(?=[;:,.!?¡¿—…"«»“” ]|$)/g,"z");return"a"===a&&(i=i.replace(/(?<=nˈaɪn)ti(?!ː)/g,"di")),i.trim()}
 /* Speak text, but say listed names exactly as given (IPA) */
-async function speakWithNames(t, text, voice, prons) {
+/* Speak text whose names were already located by the app: plain pieces go through Kokoro's own step, names use their given phonemes */
+async function speakSegs(t, voice, segs) {
   await loadPhonemizer();
   const lang = voice.startsWith("b") ? "b" : "a";
-  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const map = new Map(prons.map(p => [p.w.toLowerCase(), p.ipa]));
-  const re = new RegExp("(?<![\\p{L}\\p{M}'’])(" + prons.map(p => esc(p.w)).sort((a, b) => b.length - a.length).join("|") + ")((?:['’]s)?)(?![\\p{L}\\p{M}])", "giu");
-  let out = "", last = 0;
+  let out = "";
   const add = s => { s = s.trim(); if (!s) return; out += (out && !/^[;:,.!?—…"”»)]/.test(s) ? " " : "") + s; };
-  for (const mt of text.matchAll(re)) {
-    if (mt.index > last) add(await m(text.slice(last, mt.index), lang));
-    let ipa = map.get(mt[1].toLowerCase()) || "";
-    if (mt[2]) ipa += /[szʃʒ]$|tʃ$|dʒ$/.test(ipa) ? "ɪz" : /[ptkfθ]$/.test(ipa) ? "s" : "z";
-    add(ipa); last = mt.index + mt[0].length;
-  }
-  if (last < text.length) add(await m(text.slice(last), lang));
+  for (const g of segs) { if (g.ipa) add(g.ipa); else if (g.t && g.t.trim()) add(await m(g.t, lang)); }
   const { input_ids } = t.tokenizer(out, { truncation: true });
   return t.generate_from_ids(input_ids, { voice, speed: 1 });
 }
@@ -293,12 +285,12 @@ function encode(f32, sr) {
   new Int16Array(b, 44).set(i16); return new Blob([b], { type: "audio/wav" });
 }
 onmessage = async e => {
-  const { id, text, voice, prons } = e.data;
+  const { id, text, voice, segs } = e.data;
   try {
     const t = await load();
     if (!text) return postMessage({ id });
     let out;
-    if (prons && prons.length) { try { out = await speakWithNames(t, text, voice, prons); } catch (err) { console.warn("custom names failed, using plain", err); } }
+    if (segs && segs.length) { try { out = await speakSegs(t, voice, segs); } catch (err) { console.warn("custom names failed, using plain", err); } }
     if (!out) out = await t.generate(text, { voice, speed: 1 });
     postMessage({ id, blob: encode(out.audio, out.sampling_rate), dur: out.audio.length / out.sampling_rate });
   } catch (err) { postMessage({ id, error: err.message || String(err) }); }
@@ -715,23 +707,30 @@ function loadBook(b, silent, fromDb) {
   crumb("open book: " + (b.title || "").slice(0, 40));
   stop(); dl.on = false; playingChunk = -1; renderedCh = -1;
   try { dropSegment(); memCache.clear(); headCache.clear(); audio.removeAttribute("src"); audio.load(); } catch {} follow = true; tabScroll.read = 0; tabScroll.chapters = 0; book = b; rebuild();
+  crumb(`prepared: ${chunks.length} parts, ${b.chapters.length} chapters, biggest ${Math.max(0, ...b.chapters.map(c => c.paras.length))} paragraphs`);
   idx = Math.min(store.get("pos:" + b.id, 0), Math.max(0, flat.length - 1));
   $("#bookTitle").textContent = b.title; $("#bookSub").textContent = b.author || "";
   store.set("last", { id: b.id, title: b.title }); store.set("ptitle:" + b.id, b.title); lastSavedIdx = idx;
   setTimeout(() => syncNow(), 50);
   render();
   if (fromDb) touchMeta(); else if (b.chapters.length) saveBook(b);
+  crumb("book shown");
   if (!silent) { status(`Loaded — ${b.chapters.length} chapters.` + (idx ? " Resuming where you left off." : "")); showTab("read"); }
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: b.title, artist: b.author });
 }
-let renderedCh = -1;
+let renderedCh = -1, winA = 0, winB = 0;
+const BIG_CH = 250, WIN_BEFORE = 60, WIN_AFTER = 160;   // very long chapters are shown a window at a time (keeps the phone light)
 function render() {
   if (!flat.length) { $("#reader").innerHTML = '<span class="mut">Nothing here yet.</span>'; return; }
-  const cur = flat[idx];
-  if (cur.ci !== renderedCh) {
-    renderedCh = cur.ci; const ch = book.chapters[cur.ci], R = $("#reader"); R.innerHTML = "";
+  const cur = flat[idx], chap = book.chapters[cur.ci], big = chap.paras.length > BIG_CH;
+  const nearEdge = big && ((winA > 0 && cur.pi < winA + 10) || (winB < chap.paras.length && cur.pi > winB - 30) || cur.pi < winA || cur.pi >= winB);
+  if (cur.ci !== renderedCh || nearEdge) {
+    renderedCh = cur.ci; const ch = chap, R = $("#reader"); R.innerHTML = "";
+    winA = big ? Math.max(0, cur.pi - WIN_BEFORE) : 0; winB = big ? Math.min(ch.paras.length, cur.pi + WIN_AFTER) : ch.paras.length;
     const h = document.createElement("p"); h.innerHTML = "<b></b>"; h.firstChild.textContent = ch.title; R.appendChild(h);
-    ch.paras.forEach((p, pi) => { const pe = document.createElement("p"); p.forEach((s, si) => { const sp = document.createElement("span"); sp.id = `s${pi}_${si}`; sp.textContent = s + " "; pe.appendChild(sp); }); R.appendChild(pe); });
+    if (winA > 0) { const n = document.createElement("p"); n.className = "mut"; n.textContent = "… earlier in this chapter (use ⏮ or Chapters to go back further)"; R.appendChild(n); }
+    for (let pi = winA; pi < winB; pi++) { const p = ch.paras[pi], pe = document.createElement("p"); p.forEach((s, si) => { const sp = document.createElement("span"); sp.id = `s${pi}_${si}`; sp.textContent = s + " "; pe.appendChild(sp); }); R.appendChild(pe); }
+    if (winB < ch.paras.length) { const n = document.createElement("p"); n.className = "mut"; n.textContent = "… continues as Bella reads"; R.appendChild(n); }
     R.onclick = ev => { const m = ev.target.id && ev.target.id.match(/^s(\d+)_(\d+)$/); if (m) { follow = true; backCurUI(); jump(flat.findIndex(f => f.ci === renderedCh && f.pi == m[1] && f.si == m[2])); } };
     document.querySelectorAll(".chap").forEach((b, i) => b.classList.toggle("cur", i === cur.ci));
   }
@@ -822,9 +821,9 @@ function idleWorkerCheck() {
 }
 function synth(text, prio) {
   const f = ttsFor(text);
-  return new Promise((res, rej) => { const j = { id: ++jobId, text: f.text, src: text, prons: f.prons, voice: voiceId(), res, rej }; prio ? jobs.unshift(j) : jobs.push(j); pump(); });
+  return new Promise((res, rej) => { const j = { id: ++jobId, text: f.text, src: text, segs: f.segs, voice: voiceId(), res, rej }; prio ? jobs.unshift(j) : jobs.push(j); pump(); });
 }
-function pump() { if (busy || !jobs.length) return; busy = true; const j = jobs.shift(); pending.set(j.id, j); getWorker().postMessage({ id: j.id, text: j.text, voice: j.voice, prons: j.prons || [] }); }
+function pump() { if (busy || !jobs.length) return; busy = true; const j = jobs.shift(); pending.set(j.id, j); getWorker().postMessage({ id: j.id, text: j.text, voice: j.voice, segs: j.segs || null }); }
 
 /* --- Saved audio (phone storage). Same voice+text → same file, so nothing is ever generated twice --- */
 const CACHE = "bella-audio-v1", CURL = "https://audio.readaloud.local/";
@@ -1038,9 +1037,10 @@ const dl = { on: false, done: 0, t0: 0, n0: 0 };
 const fmtTime = s => s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round(s % 3600 / 60)}m` : `${Math.max(1, Math.round(s / 60))}m`;
 async function updateCost() {
   if (!book || !chunks.length) { $("#dlBox").classList.add("hidden"); return; }
+  const forBook = book.id; crumb("checking saved audio");
   $("#dlBox").classList.remove("hidden");
-  let n = 0; for (let k = 0; k < chunks.length; k++) if (await saved(k)) n++;
-  dl.done = n; dlUI();
+  let n = 0; for (let k = 0; k < chunks.length; k++) { if (!book || book.id !== forBook) return; if (await saved(k)) n++; }
+  dl.done = n; dlUI(); crumb(`saved audio: ${n}/${chunks.length}`);
 }
 function dlUI(msg) {
   const tot = chunks.length, pct = tot ? dl.done / tot : 0;
@@ -1202,35 +1202,61 @@ function pronBuild() {
   const entries = new Map(), on = pronPacks();
   for (const [id, p] of Object.entries(PACKS)) if (on[id]) for (const [w, say] of Object.entries(p.words)) entries.set(stripAcc(w).toLowerCase(), { word: w, say });
   for (const [w, say] of Object.entries(pronUser())) entries.set(stripAcc(w).toLowerCase(), { word: w, say, mine: true });
-  const forms = new Set();
-  for (const e of entries.values()) { e.ipa = respellToIpa(e.say); forms.add(e.word); forms.add(stripAcc(e.word)); }
-  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = forms.size ? new RegExp("(?<![\\p{L}\\p{M}'’])(" + [...forms].sort((a, b) => b.length - a.length).map(esc).join("|") + ")((?:['’]s)?)(?![\\p{L}\\p{M}])", "giu") : null;
-  PRON = { entries, re, ver: Math.random().toString(36).slice(2, 8) };
+  for (const e of entries.values()) e.ipa = respellToIpa(e.say);
+  PRON = { entries, ver: Math.random().toString(36).slice(2, 8) };
   if (book) chunks.forEach(c => c.h = null);
 }
+/* Find listed names in a piece of text with a simple word-by-word lookup (no giant search pattern —
+   that kind of pattern can crash iPhone Safari). Handles "Minas Tirith", "Khazad-dûm", possessive 's. */
+const WORD_RE = /[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu;
+function findNames(text) {
+  if (!PRON) pronBuild();
+  const out = []; if (!PRON.entries.size) return out;
+  const toks = [...text.matchAll(WORD_RE)];
+  for (let i = 0; i < toks.length; i++) {
+    let hit = null;
+    for (let n = Math.min(3, toks.length - i); n >= 1 && !hit; n--) {
+      let ok = true;
+      for (let j = i; j < i + n - 1; j++) { const gap = text.slice(toks[j].index + toks[j][0].length, toks[j + 1].index); if (gap !== " " && gap !== "-") { ok = false; break; } }
+      if (!ok) continue;
+      const s0 = toks[i].index, e0 = toks[i + n - 1].index + toks[i + n - 1][0].length;
+      let w = text.slice(s0, e0), poss = "";
+      let ent = PRON.entries.get(stripAcc(w).toLowerCase());
+      if (!ent && /['’]s$/i.test(w)) { const w2 = w.slice(0, -2); ent = PRON.entries.get(stripAcc(w2).toLowerCase()); if (ent) { poss = w.slice(-2); w = w2; } }
+      if (ent) hit = { start: s0, end: s0 + w.length, poss, w, ent };
+    }
+    if (hit) { out.push(hit); const stopAt = hit.end + hit.poss.length; while (i + 1 < toks.length && toks[i + 1].index < stopAt) i++; }
+  }
+  return out;
+}
+const possIpa = ipa => /[szʃʒ]$|tʃ$|dʒ$/.test(ipa) ? "ɪz" : /[ptkfθ]$/.test(ipa) ? "s" : "z";
 const ORD = { II: "the Second", III: "the Third", IV: "the Fourth", V: "the Fifth", VI: "the Sixth", VII: "the Seventh", VIII: "the Eighth", IX: "the Ninth", X: "the Tenth", XI: "the Eleventh", XII: "the Twelfth" };
 /* What Bella actually reads: names fixed + "Aegon III" → "Aegon the Third" */
 function ttsFor(text) {
   if (!PRON) pronBuild();
-  let t = text.replace(/\b([A-Z][a-z]{2,}) (II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\b(?![.'’]?\w)/g, (m0, n, r) => `${n} ${ORD[r]}`);
-  const prons = [], sig = [];
-  if (PRON.re) for (const mt of t.matchAll(PRON.re)) {
-    const e = PRON.entries.get(stripAcc(mt[1]).toLowerCase()); if (!e) continue;
-    if (!prons.some(p => p.w === mt[1])) { prons.push({ w: mt[1], ipa: e.ipa }); sig.push(stripAcc(mt[1]).toLowerCase() + "=" + e.say); }
+  const t = text.replace(/\b([A-Z][a-z]{2,}) (II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\b(?![.'’]?\w)/g, (m0, n, r) => `${n} ${ORD[r]}`);
+  const hits = findNames(t), prons = [], sig = [], segs = [];
+  let last = 0;
+  for (const h of hits) {
+    if (h.start > last) segs.push({ t: t.slice(last, h.start) });
+    segs.push({ ipa: h.ent.ipa + (h.poss ? possIpa(h.ent.ipa) : "") });
+    last = h.end + h.poss.length;
+    if (!prons.some(p => p.w === h.w)) { prons.push({ w: h.w, ipa: h.ent.ipa }); sig.push(stripAcc(h.w).toLowerCase() + "=" + h.ent.say); }
   }
-  return { text: t, prons, sig: (t !== text ? "|n1" : "") + (sig.length ? "|" + sig.sort().join(";") : "") };
+  if (last < t.length) segs.push({ t: t.slice(last) });
+  return { text: t, prons, segs: hits.length ? segs : null, sig: (t !== text ? "|n1" : "") + (sig.length ? "|" + sig.sort().join(";") : "") };
 }
 /* PC maker version of the same text: names as [Name](/ipa/), which the PC voice engine understands */
 function pcSay(text) {
-  const f = ttsFor(text); if (!f.prons.length) return f.text;
-  return f.text.replace(PRON.re, (all, w, poss) => {
-    const p = f.prons.find(p => p.w === w); if (!p) return all;
+  const t = ttsFor(text).text, hits = findNames(t); if (!hits.length) return t;
+  let out = "", last = 0;
+  for (const h of hits) {
     // one link per word ("Minas Tirith", "Khazad-dûm" → two links) so the PC engine lines them up; possessive 's stays outside
-    const ws = w.split(/[\s-]+/), ips = p.ipa.split(/\s+/);
-    const link = ws.length === ips.length ? ws.map((x, i) => `[${x}](/${ips[i]}/)`).join(" ") : `[${ws.join("")}](/${ips.join("")}/)`;
-    return link + poss;
-  });
+    const ws = h.w.split(/[\s-]+/), ips = h.ent.ipa.split(/\s+/);
+    out += t.slice(last, h.start) + (ws.length === ips.length ? ws.map((x, i) => `[${x}](/${ips[i]}/)`).join(" ") : `[${ws.join("")}](/${ips.join("")}/)`) + h.poss;
+    last = h.end + h.poss.length;
+  }
+  return out + t.slice(last);
 }
 
 /* --- Pronunciation screen (Voice tab) --- */
@@ -1272,7 +1298,8 @@ async function previewWord(word, say) {
   try {
     const ipa = respellToIpa(say);
     const text = `${word}. The name is ${word}.`;
-    const r = await new Promise((res, rej) => { const j = { id: ++jobId, text, src: text, prons: say ? [{ w: word, ipa }] : [], voice: voiceId(), res, rej }; jobs.unshift(j); pump(); });
+    const segs = say ? [{ ipa }, { t: ". The name is " }, { ipa }, { t: "." }] : null;
+    const r = await new Promise((res, rej) => { const j = { id: ++jobId, text, src: text, segs, voice: voiceId(), res, rej }; jobs.unshift(j); pump(); });
     pvAudio.src = URL.createObjectURL(r.blob); await pvAudio.play();
     $("#pwMsg").textContent = say ? `Sounds like: ${say}` : "That's how Bella says it now.";
   } catch (err) { $("#pwMsg").textContent = err.message; }
