@@ -73,7 +73,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v13</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v13.1</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
@@ -173,10 +173,10 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
     <label class="set">Voice</label>
     <select id="kkVoice">
       <option value="af_bella">★ Ameri-style — poised, confident, clear (Bella)</option>
-      <optgroup label="🃏 Harley Quinn–style (blended voices)">
-        <option value="af_bella+af_sky|p1.12|s1.08">🃏 Harley-style — bubbly, bright, quick (classic)</option>
-        <option value="af_bella+af_kore|p1.05|s1.05">🃏 Harley-style — sharper, grounded (Arkham era)</option>
-        <option value="af_sky+af_nova|p1.15|s1.10">🃏 Harley-style — young, peppy (Super Hero Girls)</option>
+      <optgroup label="🃏 Harley Quinn–style (A-rank voices only)">
+        <option value="af_heart+af_heart+af_bella|p1.03|s1.10">🃏 Harley-style — bubbly, quick (classic)</option>
+        <option value="af_bella+af_bella+af_heart|s1.05">🃏 Harley-style — grounded, sharper (Arkham era)</option>
+        <option value="af_heart+af_bella|p1.03|s1.12">🃏 Harley-style — peppy, upbeat (Super Hero Girls)</option>
       </optgroup>
       <optgroup label="Single voices">
       <option value="af_heart">Warm &amp; soft — Ameri’s flustered side (Heart)</option>
@@ -1378,6 +1378,9 @@ $("#fixWord").onclick = () => {
 
 /* ===== Voice settings ===== */
 $("#engine").value = store.get("engine", "kokoro");
+const OLD_PRESETS = { "af_bella+af_sky|p1.12|s1.08": "af_heart+af_heart+af_bella|p1.03|s1.10", "af_bella+af_kore|p1.05|s1.05": "af_bella+af_bella+af_heart|s1.05", "af_sky+af_nova|p1.15|s1.10": "af_heart+af_bella|p1.03|s1.12" };
+function fixVoice(v) { return OLD_PRESETS[v] || v; }
+store.set("kkVoice", fixVoice(store.get("kkVoice", "af_bella")));
 $("#kkVoice").value = store.get("kkVoice", "af_bella");
 function toggleEngine() { const e = engine(); $("#kkBox").classList.toggle("hidden", e !== "kokoro"); $("#devBox").classList.toggle("hidden", e === "kokoro"); }
 $("#engine").onchange = e => { stop(); playingChunk = -1; store.set("engine", e.target.value); store.set("setT", Date.now()); syncSoon(); toggleEngine(); };
@@ -1563,7 +1566,7 @@ function syncApply(m) {
   // settings
   if (m.settings && m.settings.t > store.get("setT", 0)) {
     const s = m.settings;
-    store.set("engine", s.engine); store.set("kkVoice", s.kkVoice); store.set("rate", s.rate); store.set("setT", s.t);
+    store.set("engine", s.engine); s.kkVoice = fixVoice(s.kkVoice); store.set("kkVoice", s.kkVoice); store.set("rate", s.rate); store.set("setT", s.t);
     $("#engine").value = s.engine; $("#kkVoice").value = s.kkVoice; $("#rate").value = s.rate;
     $("#rateV").textContent = (+s.rate).toFixed(2).replace(/0$/, "") + "×"; audio.playbackRate = +s.rate; toggleEngine();
   }
