@@ -73,7 +73,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v13.1</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v14</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
@@ -352,9 +352,6 @@ onmessage = async e => {
   } catch (err) { postMessage({ id, error: err.message || String(err) }); }
 };
 </script>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
-<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -363,6 +360,16 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
 
+/* Helper libraries (text scanner, barcode reader, EPUB/Word reader) load only when first needed — faster app start */
+const LIBS = { tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js", zxing: "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js", jszip: "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" };
+const libP = {};
+function need(name) {
+  return libP[name] || (libP[name] = new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = LIBS[name]; sc.onload = res;
+    sc.onerror = () => { libP[name] = null; rej(new Error("Couldn't load a helper — check your connection.")); };
+    document.head.appendChild(sc);
+  }));
+}
 /* Diagnostics: the last few things the app did (shown in Library → Diagnostics) */
 function crumb(step) { try { const c = store.get("crumbs", []); c.push(new Date().toLocaleTimeString() + " " + step); store.set("crumbs", c.slice(-25)); } catch {} }
 
@@ -413,7 +420,7 @@ function prep(img, maxW = 1800) {
 }
 let worker = null;
 async function ocr(canvas, onProg) {
-  if (!window.Tesseract) throw new Error("Text reader still loading — try again in a moment.");
+  await need("tesseract");
   if (!worker) worker = await Tesseract.createWorker("eng", 1, { logger: m => m.status === "recognizing text" && onProg && onProg(m.progress) });
   const { data } = await worker.recognize(canvas);
   return data;
@@ -426,6 +433,7 @@ async function readBarcode(img) {
     }
   } catch {}
   try {
+    try { await need("zxing"); } catch {}
     if (window.ZXing) {
       const hints = new Map(); hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
       const rd = new ZXing.BrowserMultiFormatReader(hints);
@@ -547,7 +555,7 @@ function splitPlain(t) {
   return out.map(c => makeChapter(c.title, c.paras));
 }
 async function parseEpub(file) {
-  if (!window.JSZip) throw new Error("EPUB reader still loading — try again.");
+  await need("jszip");
   const zip = await JSZip.loadAsync(file);
   if (zip.file("META-INF/encryption.xml")) throw new Error("This EPUB is DRM-protected (e.g. from Kindle/Apple/Kobo store) and can't be opened.");
   const dp = new DOMParser();
@@ -686,7 +694,7 @@ async function ocrPdf(pdf, title, author) {
 
 /* ---------- Word (.docx) ---------- */
 async function parseDocx(file) {
-  if (!window.JSZip) throw new Error("Word reader still loading — try again.");
+  await need("jszip");
   const zip = await JSZip.loadAsync(file), dp = new DOMParser();
   const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   const docF = zip.file("word/document.xml"); if (!docF) throw new Error("That doesn't look like a Word document.");
@@ -754,7 +762,8 @@ function rebuild() {
     if (cur.text) cur.text += " ";
     cur.offs.push(cur.text.length); cur.text += f.s; cur.end = i + 1; f.k = chunks.length - 1;
   });
-  updateCost();
+  clearTimeout(rebuild.t); $("#dlBox").classList.toggle("hidden", !chunks.length);
+  rebuild.t = setTimeout(updateCost, 700);   // show the book first, count saved audio a moment later
   $("#chapList").innerHTML = "";
   book.chapters.forEach((c, ci) => { const b = document.createElement("button"); b.className = "chap"; b.textContent = c.title; b.onclick = () => { follow = true; jump(firstIdxOfChapter(ci)); showTab("read"); scrollToCur(true); }; $("#chapList").appendChild(b); });
 }
@@ -888,7 +897,22 @@ async function sha(s) { const b = await crypto.subtle.digest("SHA-256", new Text
 const chunkKey = k => voiceId() + "|" + chunks[k].text + ttsFor(chunks[k].text).sig;
 async function chunkHash(k) { const c = chunks[k]; if (!PRON) pronBuild(); const hv = voiceId() + PRON.ver; if (!c.h || c.hv !== hv) { c.h = await sha(chunkKey(k)); c.hv = hv; } return c.h; }
 let cacheP = null; const openCache = () => cacheP || (cacheP = caches.open(CACHE));
-async function saved(k) { try { return await (await openCache()).match(CURL + await chunkHash(k)); } catch { return null; } }
+/* Imported PC packs are stored as ONE file each (no unpacking into thousands of pieces); parts are read as slices of it */
+let packIdx = null; const packFiles = new Map();
+async function packsLoad() {
+  if (packIdx) return packIdx;
+  const m = new Map();
+  try { for (const p of await DB.all("packs")) { packFiles.set(p.id, p.file); for (const [h, v] of Object.entries(p.map)) m.set(h, { id: p.id, off: v[0], size: v[1], dur: v[2] }); } } catch {}
+  return (packIdx = m);
+}
+function packHit(e) { const f = packFiles.get(e.id); return { blob: async () => f.slice(e.off, e.off + e.size, "audio/mpeg"), headers: { get: n => n === "X-Dur" ? String(e.dur || 0) : null } }; }
+async function saved(k) {
+  try {
+    const h = await chunkHash(k);
+    const hit = await (await openCache()).match(CURL + h); if (hit) return hit;
+    const e = (await packsLoad()).get(h); return e ? packHit(e) : null;
+  } catch { return null; }
+}
 async function save(k, blob, dur) {
   try { await (await openCache()).put(CURL + await chunkHash(k), new Response(blob, { headers: { "Content-Type": blob.type || "audio/mpeg", "X-Dur": String(dur || 0) } })); } catch (e) { console.warn("save failed", e); }
 }
@@ -1095,7 +1119,14 @@ async function updateCost() {
   if (!book || !chunks.length) { $("#dlBox").classList.add("hidden"); return; }
   const forBook = book.id; crumb("checking saved audio");
   $("#dlBox").classList.remove("hidden");
-  let n = 0; for (let k = 0; k < chunks.length; k++) { if (!book || book.id !== forBook) return; if (await saved(k)) n++; }
+  let keys = new Set(); try { keys = new Set((await (await openCache()).keys()).map(r => r.url)); } catch {}
+  const pm = await packsLoad();
+  let n = 0;
+  for (let k = 0; k < chunks.length; k++) {
+    if (!book || book.id !== forBook) return;
+    const h = await chunkHash(k); if (keys.has(CURL + h) || pm.has(h)) n++;
+    if (k % 400 === 399) await new Promise(r => setTimeout(r, 0));          // stay responsive on long books
+  }
   dl.done = n; dlUI(); crumb(`saved audio: ${n}/${chunks.length}`);
 }
 function dlUI(msg) {
@@ -1123,6 +1154,8 @@ $("#dlBtn").onclick = () => { if (engine() !== "kokoro") return alertMsg("Switch
 $("#dlDel").onclick = async () => {
   if (!confirm("Delete this book's downloaded audio?")) return;
   dl.on = false; const c = await openCache(); for (let k = 0; k < chunks.length; k++) await c.delete(CURL + await chunkHash(k));
+  try { for (const p of await DB.all("packs")) if (p.title === book.title) await DB.del("packs", p.id); } catch {}
+  packIdx = null; packFiles.clear(); headCache.clear(); dropSegment();
   dl.done = 0; dlUI();
 };
 /* PC route: export the book's parts list → PC makes MP3s → import them here */
@@ -1159,19 +1192,17 @@ $("#packImport").onchange = async e => {
       if (m) await openFromLibrary(m.id, true);
       else if (!book) throw new Error(`Open “${meta.title}” in the app first, then import its pack.`);
     }
-    if (meta.voice !== voiceId()) { $("#kkVoice").value = meta.voice; store.set("kkVoice", meta.voice); }
+    if (meta.voice !== voiceId()) { $("#kkVoice").value = meta.voice; store.set("kkVoice", meta.voice); chunks.forEach(c => c.h = null); }
     const want = new Set(); for (let k = 0; k < chunks.length; k++) want.add(await chunkHash(k));
-    const c = await openCache(); let off = 12 + hl, n = 0, skip = 0, i = 0;
-    for (const p of meta.parts) {
-      const h = p.file.replace(/\.mp3$/i, "");
-      if (want.has(h)) {
-        await c.put(CURL + h, new Response(f.slice(off, off + p.size, "audio/mpeg"), { headers: { "Content-Type": "audio/mpeg", "X-Dur": String(p.dur || 0) } }));
-        n++;
-      } else skip++;
-      off += p.size;
-      if (++i % 50 === 0) dlUI(`Importing… ${i}/${meta.parts.length}`);
-    }
+    const map = {}; let off = 12 + hl, n = 0;
+    for (const p of meta.parts) { const h = p.file.replace(/\.mp3$/i, ""); map[h] = [off, p.size, p.dur || 0]; if (want.has(h)) n++; off += p.size; }
+    dlUI(`Saving the pack on this device (${Math.round(f.size / 1048576)} MB, one step)…`); crumb(`import pack: ${meta.parts.length} parts, ${Math.round(f.size / 1048576)} MB`);
+    const id = "pack:" + await sha(meta.title + "|" + meta.voice + "|" + f.size + "|" + meta.parts.length);
+    try { await navigator.storage.persist(); } catch {}
+    await DB.put("packs", { id, title: meta.title, voice: meta.voice, file: f, map, added: Date.now() });
+    packIdx = null; clearTimeout(rebuild.t);
     await updateCost();
+    const skip = meta.parts.length - n;
     dlUI(`Imported ${n} parts from the pack` + (skip ? ` (${skip} didn't match this book)` : "") + ` — ${Math.round(dl.done / chunks.length * 100)}% ready.`);
     showTab("read");
   } catch (err) { dlUI("Import failed: " + err.message); alertMsg(err.message); }
@@ -1410,8 +1441,8 @@ document.addEventListener("visibilitychange", async () => { if (playing && docum
 const DB = (() => {
   let p;
   const open = () => p || (p = new Promise((res, rej) => {
-    const r = indexedDB.open("readaloud", 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore("meta", { keyPath: "id" }); r.result.createObjectStore("books", { keyPath: "id" }); };
+    const r = indexedDB.open("readaloud", 2);
+    r.onupgradeneeded = () => { const db = r.result; for (const n of ["meta", "books", "packs"]) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: "id" }); };
     r.onsuccess = () => res(r.result); r.onerror = () => { p = null; rej(r.error); };
   }));
   const run = async (store, mode, fn) => { const db = await open(); return new Promise((res, rej) => {
@@ -1491,13 +1522,23 @@ $("#libRestore").onchange = async e => {
 };
 $("#clearAudio").onclick = async () => {
   if (!confirm("Delete ALL downloaded Bella audio for every book? (Books stay in your library.)")) return;
-  try { await caches.delete(CACHE); cacheP = null; memCache.clear(); await updateCost(); renderLibrary(); } catch {}
+  try { await caches.delete(CACHE); cacheP = null; memCache.clear(); for (const p of await DB.all("packs")) await DB.del("packs", p.id); packIdx = null; packFiles.clear(); headCache.clear(); dropSegment(); await updateCost(); renderLibrary(); } catch {}
 };
 
 /* ===== Installable app (home screen, offline, auto-updates) ===== */
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) $("#installTip").classList.remove("hidden");
-if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  // The app opens instantly from the copy saved on this device; a newer upload is fetched in the background
+  navigator.serviceWorker.addEventListener("message", ev => { if (ev.data && ev.data.type === "update-ready") showUpdate(); });
+}
+function showUpdate() {
+  $("#syncToastMsg").textContent = "✨ A new version of Read Aloud is ready.";
+  const b = $("#syncUndo"); b.textContent = "Update"; b.classList.remove("hidden");
+  b.onclick = () => { if (playing) stop(); location.reload(); };
+  $("#syncToast").classList.remove("hidden"); clearTimeout(toast.t);
+}
 
 /* ===== Sync across devices (private GitHub Gist) =====
    One private note in your GitHub account holds: your place in every book, pronunciation fixes, voice settings.
@@ -1626,10 +1667,10 @@ function markPos() {   // called whenever your place changes
   syncSoon();
 }
 function toast(msg, withUndo) {
-  $("#syncToastMsg").textContent = msg; $("#syncUndo").classList.toggle("hidden", !withUndo);
+  $("#syncToastMsg").textContent = msg; $("#syncUndo").classList.toggle("hidden", !withUndo); $("#syncUndo").textContent = "Undo"; $("#syncUndo").onclick = undoSync;
   $("#syncToast").classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => $("#syncToast").classList.add("hidden"), 9000);
 }
-$("#syncUndo").onclick = () => {
+function undoSync() {
   const u = sync.undo; $("#syncToast").classList.add("hidden");
   if (u && book && book.id === u.id) { jump(u.idx); lastSavedIdx = -1; markPos(); }
 };
@@ -1663,6 +1704,15 @@ $("#syncCopy").onclick = async () => { try { await navigator.clipboard.writeText
 $("#syncOffBtn").onclick = () => { if (!confirm("Turn off sync on this device? (Your place stays saved here and in GitHub.)")) return; sync.token = ""; store.set("syncToken", ""); syncUI(); };
 syncUI();
 if (sync.token) syncNow();
+
+/* First visit on a device: quietly download Bella's voice in the background, so it's ready before you press play */
+setTimeout(() => {
+  if (engine() !== "kokoro" || store.get("modelReady", false)) return;
+  $("#kkStatus").textContent = "Getting Bella ready in the background (one time, ~90 MB)…"; crumb("preloading the voice");
+  new Promise((res, rej) => { jobs.push({ id: ++jobId, text: "", src: "", segs: null, voice: voiceId(), res, rej }); pump(); })
+    .then(() => { store.set("modelReady", true); $("#kkStatus").textContent = "Voice ready ✓ (saved on this device)"; crumb("voice ready"); })
+    .catch(() => {});
+}, 6000);
 
 /* ===== Start: reopen the last book ===== */
 (async () => {
