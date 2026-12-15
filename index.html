@@ -73,7 +73,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v14</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v15</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
@@ -839,7 +839,18 @@ function utter(text) {
 }
 /* ===== Playback: Kokoro (free AI voice, on-device) or phone voice ===== */
 let token = 0, playingChunk = -1, chunkDur = 0;
-const audio = new Audio(); audio.preload = "auto";
+const audio = new Audio(); audio.preload = "auto"; audio.setAttribute("playsinline", ""); audio.setAttribute("webkit-playsinline", "");
+audio.style.display = "none"; document.body.appendChild(audio);
+/* Tell iOS this is an audio player ("playback"): keeps reading through the lock screen / other apps (iOS 16.4+) */
+function claimPlayback() { try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch {} }
+/* iOS only lets audio start from a tap: "unlock" the player inside the tap, before any waiting */
+const SILENT = "data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA//OEwAAAAAAAAAAAAEluZm8AAAAPAAAABwAAA2AAVVVVVVVVVVVVVVVVVVVxcXFxcXFxcXFxcXFxcY6Ojo6Ojo6Ojo6Ojo6Oqqqqqqqqqqqqqqqqqqqqx8fHx8fHx8fHx8fHx8fj4+Pj4+Pj4+Pj4+Pj4///////////////////AAAAAExhdmM2MC4zMQAAAAAAAAAAAAAAACQEIAAAAAAAAANgmVBi7QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//NExAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMu//NExFMAAANIAAAAADEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMu//NExKYAAANIAAAAADEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMu//NExKwAAANIAAAAADEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMu//NExKwAAANIAAAAADEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NExKwAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NExKwAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV";
+let audioUnlocked = false;
+function unlockAudio() {
+  if (audioUnlocked) return; audioUnlocked = true;
+  if (audio.src && !audio.paused) return;
+  try { const keep = audio.src; if (!keep) { audio.src = SILENT; audio.play().then(() => audio.pause()).catch(() => {}); } } catch {}
+}
 const engine = () => $("#engine").value;
 const voiceId = () => $("#kkVoice").value;
 
@@ -881,8 +892,8 @@ let idleTimer = 0;
 function idleWorkerCheck() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (ttsWorker && !busy && !jobs.length && !playing && !(typeof dl !== "undefined" && dl.on)) { ttsWorker.terminate(); ttsWorker = null; crumb("voice engine resting (memory freed)"); }
-  }, 60000);
+    if (ttsWorker && !busy && !jobs.length && !aheadOn && !(typeof dl !== "undefined" && dl.on)) { ttsWorker.terminate(); ttsWorker = null; crumb("voice engine resting (memory freed)"); }
+  }, playing ? 20000 : 60000);
 }
 function synth(text, prio) {
   const f = ttsFor(text);
@@ -905,7 +916,7 @@ async function packsLoad() {
   try { for (const p of await DB.all("packs")) { packFiles.set(p.id, p.file); for (const [h, v] of Object.entries(p.map)) m.set(h, { id: p.id, off: v[0], size: v[1], dur: v[2] }); } } catch {}
   return (packIdx = m);
 }
-function packHit(e) { const f = packFiles.get(e.id); return { blob: async () => f.slice(e.off, e.off + e.size, "audio/mpeg"), headers: { get: n => n === "X-Dur" ? String(e.dur || 0) : null } }; }
+function packHit(e) { const f = packFiles.get(e.id); return { packId: e.id, blob: async () => f.slice(e.off, e.off + e.size, "audio/mpeg"), headers: { get: n => n === "X-Dur" ? String(e.dur || 0) : null } }; }
 async function saved(k) {
   try {
     const h = await chunkHash(k);
@@ -963,7 +974,7 @@ function mp3Clean(u8) {
    iOS keeps playing a single track with the screen locked, even while the app is frozen.
    Memory-light: the track is stitched from references to the saved files — no audio is copied into memory. */
 let seg = null;
-const SEG_MAX = 45 * 60;
+const SEG_MAX = 6 * 3600;   // up to 6 hours in one track (references to saved audio, not copies)
 const headCache = new Map();
 // Find where the audio starts/ends inside a saved MP3 and how long it plays, reading only its first and last few KB
 async function mp3Info(blob, xdur) {
@@ -990,15 +1001,24 @@ async function mp3Info(blob, xdur) {
   let dur;
   if (!vbr && Number.isInteger(len) && len > 0) dur = Math.round((end - start) / len) * spf / sr;      // constant bitrate: exact
   else { const r = mp3Clean(new Uint8Array(await blob.arrayBuffer())); dur = r.dur || xdur; }           // rare: count frames
-  return { start, end, dur };
+  return { start, end, dur, frameLen: len, spf, sr, tail: size - end, cbr: !vbr && Number.isInteger(len) && len > 0 };
 }
+const packLayout = new Map();   // one imported pack = one encoder setting: learn its layout from one part, calculate the rest
 async function buildSegment(k0) {
   const parts = [], map = []; let t = 0, k = k0;
   for (; k < chunks.length && t < SEG_MAX; k++) {
     const hit = await saved(k); if (!hit) break;
     const blob = await hit.blob(), h = chunks[k].h;
     let info = headCache.get(h);
-    if (!info) { info = await mp3Info(blob, +hit.headers.get("X-Dur") || 0); if (!info || !info.dur) break; headCache.set(h, info); if (headCache.size > 3000) headCache.clear(); }
+    if (!info && hit.packId && packLayout.has(hit.packId)) {
+      const L = packLayout.get(hit.packId), end = blob.size - L.tail;
+      if (L.cbr && end > L.start) info = { start: L.start, end, dur: Math.round((end - L.start) / L.frameLen) * L.spf / L.sr };
+    }
+    if (!info) {
+      info = await mp3Info(blob, +hit.headers.get("X-Dur") || 0); if (!info || !info.dur) break;
+      if (hit.packId && info.cbr) packLayout.set(hit.packId, info);
+    }
+    headCache.set(h, info); if (headCache.size > 40000) headCache.clear();
     parts.push(blob.slice(info.start, info.end)); map.push({ k, start: t, dur: info.dur }); t += info.dur;
   }
   if (!parts.length) return null;
@@ -1042,7 +1062,7 @@ async function aheadLoop() {
       await ensureSaved(next, false);
     }
   } catch (e) { console.warn(e); }
-  aheadOn = false;
+  aheadOn = false; idleWorkerCheck();
 }
 audio.ontimeupdate = () => {
   if (!playing || !segValid()) return;
@@ -1058,20 +1078,24 @@ audio.onended = () => {
   const last = seg.map[seg.map.length - 1].k, nxt = chunks[last].end;
   if (nxt < flat.length) { idx = nxt; render(); speakCurrent(); } else stop();
 };
-/* When the phone locks: if more audio is ready than the current track holds, switch to a longer track at the same spot */
-document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState !== "hidden" || !playing || engine() !== "kokoro" || !segValid()) return;
-  const lastK = seg.map[seg.map.length - 1].k;
-  if (seg.len >= SEG_MAX - 60 || !chunks[lastK + 1] || !(await saved(lastK + 1))) return;
-  const e = segEntry(playingChunk); if (!e) return;
-  const into = audio.currentTime - e.start;
-  const s = await buildSegment(playingChunk);
-  if (!s || !playing || s.map.length <= 1) return;
-  const old = seg; seg = s;
-  audio.src = s.url; audio.onloadedmetadata = () => { audio.currentTime = Math.max(0, into); };
-  try { await audio.play(); } catch {}
-  URL.revokeObjectURL(old.url);
+/* When the screen turns off / you switch apps: keep only the audio player alive.
+   The voice engine uses hundreds of MB, and iOS closes memory-hungry apps in the background — so rest it now
+   whenever nothing is being made (it restarts by itself when needed). */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    crumb(`screen off / app in background (${playing ? "playing" : "paused"})`);
+    if (ttsWorker && !busy && !jobs.length && !(typeof dl !== "undefined" && dl.on)) { ttsWorker.terminate(); ttsWorker = null; crumb("voice engine resting (memory freed for background play)"); }
+    try { pvAudio.removeAttribute("src"); } catch {}
+  } else {
+    crumb(`back in the app (${playing ? (audio.paused ? "was interrupted" : "still playing") : "paused"})`);
+    // iOS (a call, Siri, Maps voice…) may have paused us: carry on where we were
+    if (playing && engine() === "kokoro" && segValid() && audio.paused && !audio.ended) audio.play().catch(() => {});
+  }
 });
+audio.addEventListener("pause", () => { if (playing && !audio.src.startsWith("data:")) crumb(`audio paused by iPhone (${document.visibilityState === "hidden" ? "screen off" : "app open"})`); });
+audio.addEventListener("ended", () => crumb(`track ended (${document.visibilityState})`));
+audio.addEventListener("error", () => crumb("audio error " + (audio.error ? audio.error.code : "")));
+audio.addEventListener("stalled", () => crumb("audio stalled"));
 function setMedia() {
   if (!("mediaSession" in navigator) || !book || !flat[idx]) return;
   try {
@@ -1084,13 +1108,15 @@ function alertMsg(m) { $("#pChap").textContent = m; status(m, true); }
 
 async function play() {
   if (!flat.length) return showTab("scan");
+  claimPlayback(); unlockAudio(); crumb("play");
   if (!playing && !segValid()) await syncBeforePlay();
   playing = true; $("#bPlay").textContent = "❚❚";
   if (engine() === "kokoro" && segValid() && segEntry(flat[idx].k) && audio.src && !audio.ended && audio.currentTime > 0) {
     audio.playbackRate = +$("#rate").value; try { await audio.play(); } catch {}
     setMedia(); aheadLoop();
   } else { if ("speechSynthesis" in window) speechSynthesis.cancel(); speakCurrent(); }
-  try { wake = await navigator.wakeLock.request("screen"); } catch {}
+  // Only the phone's built-in voice needs the screen kept on; Bella's audio keeps playing with the screen off
+  if (engine() !== "kokoro") { try { wake = await navigator.wakeLock.request("screen"); } catch {} }
 }
 function stop() {
   playing = false; token++; audio.pause();
@@ -1435,7 +1461,7 @@ if ("mediaSession" in navigator) {
   try { navigator.mediaSession.setActionHandler("seekbackward", () => jump(idx - 2)); navigator.mediaSession.setActionHandler("seekforward", () => jump(idx + 2)); } catch {}
   try { navigator.mediaSession.setActionHandler("previoustrack", () => $("#bChap").click()); navigator.mediaSession.setActionHandler("nexttrack", () => $("#fChap").click()); } catch {}
 }
-document.addEventListener("visibilitychange", async () => { if (playing && document.visibilityState === "visible") { try { wake = await navigator.wakeLock.request("screen"); } catch {} } });
+document.addEventListener("visibilitychange", async () => { if (playing && engine() !== "kokoro" && document.visibilityState === "visible") { try { wake = await navigator.wakeLock.request("screen"); } catch {} } });
 
 /* ===== Library: every book you open is saved on this phone (IndexedDB) ===== */
 const DB = (() => {
@@ -1707,7 +1733,7 @@ if (sync.token) syncNow();
 
 /* First visit on a device: quietly download Bella's voice in the background, so it's ready before you press play */
 setTimeout(() => {
-  if (engine() !== "kokoro" || store.get("modelReady", false)) return;
+  if (engine() !== "kokoro" || store.get("modelReady", false) || playing) return;
   $("#kkStatus").textContent = "Getting Bella ready in the background (one time, ~90 MB)…"; crumb("preloading the voice");
   new Promise((res, rej) => { jobs.push({ id: ++jobId, text: "", src: "", segs: null, voice: voiceId(), res, rej }); pump(); })
     .then(() => { store.set("modelReady", true); $("#kkStatus").textContent = "Voice ready ✓ (saved on this device)"; crumb("voice ready"); })
