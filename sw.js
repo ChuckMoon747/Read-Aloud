@@ -1,5 +1,5 @@
 /* Read Aloud service worker: installable, works offline, opens instantly, updates in the background */
-const SHELL = "ra-shell-v15", LIBS = "ra-libs-v1";
+const SHELL = "ra-shell-v16", LIBS = "ra-libs-v1";
 const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));

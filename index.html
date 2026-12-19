@@ -73,7 +73,7 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
-<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v15</span></header>
+<header><h1>📖 Read Aloud</h1><span class="mut" id="libStatus">v16</span></header>
 
 <!-- LIBRARY -->
 <section id="library">
@@ -1270,6 +1270,41 @@ const PACKS = {
     "Mordecai": "MOR-duh-kye", "Bautista": "bow-TEES-tuh", "Prepotente": "preh-poh-TEN-tay", "Odette": "oh-DET", "Herrera": "heh-RAIR-uh"
   } }
 };
+/* ===== Feeling words: "Aaargh!", "Grrr", "Nooooo", "Hmm"… =====
+   Each pattern matches every spelling of one word; "*" in the sound is where Bella holds on, longer the more
+   letters the book stretches it ("Aaaaargh" > "Aargh"). When a word is changed it changes the audio of that part,
+   so only change what needs it:
+     "always"  Bella gets the plain spelling wrong too ("Grrr" comes out G-R-R-R, "Shh" S-H, "Ugh" uh)
+     (none)    she says the plain spelling fine, so only when stretched ("Ohhh", "Haaa", "Aargh")
+     "word"    an ordinary word, only when clearly stretched ("Nooooo"; "no" and "noo" stay as they are) */
+const FEEL_PACK = { name: "Feeling words", note: "Aaargh, Grrr, Ugh, Shh, Nooooo… said properly, held longer when the book stretches them" };
+const FEEL = [
+  [/^u+g+h+$/, "ugh", "ˈʌ*ɡ", "always"], [/^g+r{2,}$/, "grr", "ɡɜ*ɹ", "always"], [/^b+r{2,}$/, "brr", "bɜ*ɹ", "always"],
+  [/^z{3,}$/, "zzz", "z*", "always"], [/^s{3,}$/, "sss", "s*", "always"], [/^a{3,}$/, "aaa", "ˈɑ*", "always"],
+  [/^p+f{2,}t+$/, "pfft", "pf*t", "always"], [/^p+f{2,}$/, "pff", "pf*", "always"], [/^s+h+$/, "sh", "ʃ*", "always"],
+  [/^e+w+$/, "ew", "ˈi*u", "always"],
+  [/^a+r+g+h+$/, "argh", "ˈɑ*ɹɡ"], [/^a+g+h+$/, "agh", "ˈɑ*ɡ"], [/^h+m+$/, "hmm", "hm*"], [/^m{2,}$/, "mm", "m*"],
+  [/^p+s{2,}t+$/, "psst", "ps*t"], [/^e{2,}k+$/, "eek", "ˈi*k"], [/^e{3,}$/, "eee", "ˈi*"],
+  [/^o+w+$/, "ow", "ˈa*ʊ"], [/^o+u+c+h+$/, "ouch", "ˈa*ʊtʃ"], [/^o{2,}f+$/, "oof", "ˈu*f"],
+  [/^a+h+$/, "ah", "ˈɑ*"], [/^o{2,}h+$/, "ooh", "ˈu*"], [/^o+h+$/, "oh", "ˈo*ʊ"], [/^a+w+$/, "aw", "ˈɔ*"],
+  [/^u+h+$/, "uh", "ˈʌ*"], [/^u+m+$/, "um", "ˈʌ*m"], [/^e+r{2,}$/, "err", "ˈɜ*ɹ"], [/^e+h+$/, "eh", "ˈe*ɪ"],
+  [/^h+u+h+$/, "huh", "hˈʌ*"], [/^h+a+h*$/, "ha", "hˈɑ*"], [/^h+e+h+$/, "heh", "hˈɛ*"],
+  [/^w+h?o+a+h*$/, "whoa", "wˈo*ʊ"], [/^w+o+w+$/, "wow", "wˈa*ʊ"], [/^y+a+y+$/, "yay", "jˈe*ɪ"],
+  [/^p+h+e+w+$/, "phew", "fjˈu*"], [/^g+a+h+$/, "gah", "ɡˈɑ*"], [/^b+a+h+$/, "bah", "bˈɑ*"], [/^m+e+h+$/, "meh", "mˈɛ*"],
+  [/^n+o+$/, "no", "nˈo*ʊ", "word"], [/^y+e+s+$/, "yes", "jˈɛ*s", "word"], [/^h+e+y+$/, "hey", "hˈe*ɪ", "word"],
+  [/^w+h+a+t+$/, "what", "wˈʌ*t", "word"], [/^s+o+$/, "so", "sˈo*ʊ", "word"], [/^h+e+l+p+$/, "help", "hˈɛ*lp", "word"]
+];
+function feelWord(w) {
+  const s = stripAcc(w).toLowerCase(); if (s.length < 2 || !/^[a-z]+$/.test(s)) return null;
+  for (const [re, base, ipa, when] of FEEL) {
+    if (!re.test(s)) continue;
+    const extra = Math.max(0, s.length - base.length);
+    if (extra < (when === "always" ? 0 : when === "word" ? 2 : 1)) return null;
+    const ipaOut = ipa.replace("*", "ː".repeat(1 + Math.min(extra, 3)));
+    return { word: w, say: "/" + ipaOut + "/", ipa: ipaOut, feel: true };
+  }
+  return null;
+}
 function respellToIpa(say) {
   say = (say || "").trim(); if (/^\/.+\/$/.test(say)) return say.slice(1, -1);
   const V = [["eye", "aɪ"], ["igh", "aɪ"], ["air", "ɛɹ"], ["eer", "ɪɹ"], ["ear", "ɪɹ"], ["oor", "ʊɹ"], ["yoo", "juː"], ["ah", "ɑː"], ["aw", "ɔː"],
@@ -1310,13 +1345,13 @@ function respellToIpa(say) {
 const stripAcc = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
 let PRON = null;
 function pronUser() { return store.get("pron", {}); }
-function pronPacks() { const o = store.get("packs", {}); for (const k of Object.keys(PACKS)) if (!(k in o)) o[k] = true; return o; }
+function pronPacks() { const o = store.get("packs", {}); for (const k of [...Object.keys(PACKS), "feel"]) if (!(k in o)) o[k] = true; return o; }
 function pronBuild() {
   const entries = new Map(), on = pronPacks();
   for (const [id, p] of Object.entries(PACKS)) if (on[id]) for (const [w, say] of Object.entries(p.words)) entries.set(stripAcc(w).toLowerCase(), { word: w, say });
   for (const [w, say] of Object.entries(pronUser())) entries.set(stripAcc(w).toLowerCase(), { word: w, say, mine: true });
   for (const e of entries.values()) e.ipa = respellToIpa(e.say);
-  PRON = { entries, ver: Math.random().toString(36).slice(2, 8) };
+  PRON = { entries, feel: !!on.feel, ver: Math.random().toString(36).slice(2, 8) };
   if (book) chunks.forEach(c => c.h = null);
 }
 /* Find listed names in a piece of text with a simple word-by-word lookup (no giant search pattern —
@@ -1324,7 +1359,7 @@ function pronBuild() {
 const WORD_RE = /[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu;
 function findNames(text) {
   if (!PRON) pronBuild();
-  const out = []; if (!PRON.entries.size) return out;
+  const out = []; if (!PRON.entries.size && !PRON.feel) return out;
   const toks = [...text.matchAll(WORD_RE)];
   for (let i = 0; i < toks.length; i++) {
     let hit = null;
@@ -1335,6 +1370,7 @@ function findNames(text) {
       const s0 = toks[i].index, e0 = toks[i + n - 1].index + toks[i + n - 1][0].length;
       let w = text.slice(s0, e0), poss = "";
       let ent = PRON.entries.get(stripAcc(w).toLowerCase());
+      if (!ent && n === 1 && PRON.feel) ent = feelWord(w);
       if (!ent && /['’]s$/i.test(w)) { const w2 = w.slice(0, -2); ent = PRON.entries.get(stripAcc(w2).toLowerCase()); if (ent) { poss = w.slice(-2); w = w2; } }
       if (ent) hit = { start: s0, end: s0 + w.length, poss, w, ent };
     }
@@ -1385,6 +1421,12 @@ function renderPron() {
     row.querySelector("input").onchange = ev => { const o = pronPacks(); o[id] = ev.target.checked; store.set("packs", o); pronChanged(); };
     $("#packList").appendChild(row);
   }
+  { const row = document.createElement("label"); row.className = "packrow";
+    row.innerHTML = `<input type="checkbox" ${on.feel ? "checked" : ""}><span><b></b><br><span class="mut"></span></span>`;
+    row.querySelector("b").textContent = `${FEEL_PACK.name} (${FEEL.length})`;
+    row.querySelector(".mut").textContent = FEEL_PACK.note;
+    row.querySelector("input").onchange = ev => { const o = pronPacks(); o.feel = ev.target.checked; store.set("packs", o); pronChanged(); };
+    $("#packList").appendChild(row); }
   const mine = Object.entries(pronUser());
   $("#myWords").innerHTML = mine.length ? "" : '<span class="mut">No words of your own yet.</span>';
   for (const [w, say] of mine.sort()) {
