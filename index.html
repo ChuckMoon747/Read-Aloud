@@ -1272,7 +1272,8 @@ const PACKS = {
 };
 /* ===== Feeling words: "Aaargh!", "Grrr", "Nooooo", "Hmm"… =====
    Each pattern matches every spelling of one word; "*" in the sound is where Bella holds on, longer the more
-   letters the book stretches it ("Aaaaargh" > "Aargh"). When a word is changed it changes the audio of that part,
+   letters the book stretches it ("Aaaaargh" > "Aargh"). "~" instead repeats the sound before it (Hmmm = hum + m m:
+   a held "ː" on m made her split it into "h… mmm"). When a word is changed it changes the audio of that part,
    so only change what needs it:
      "always"  Bella gets the plain spelling wrong too ("Grrr" comes out G-R-R-R, "Shh" S-H, "Ugh" uh)
      (none)    she says the plain spelling fine, so only when stretched ("Ohhh", "Haaa", "Aargh")
@@ -1283,7 +1284,7 @@ const FEEL = [
   [/^z{3,}$/, "zzz", "z*", "always"], [/^s{3,}$/, "sss", "s*", "always"], [/^a{3,}$/, "aaa", "ˈɑ*", "always"],
   [/^p+f{2,}t+$/, "pfft", "pf*t", "always"], [/^p+f{2,}$/, "pff", "pf*", "always"], [/^s+h+$/, "sh", "ʃ*", "always"],
   [/^e+w+$/, "ew", "ˈi*u", "always"],
-  [/^a+r+g+h+$/, "argh", "ˈɑ*ɹɡ"], [/^a+g+h+$/, "agh", "ˈɑ*ɡ"], [/^h+m+$/, "hmm", "hm*"], [/^m{2,}$/, "mm", "m*"],
+  [/^a+r+g+h+$/, "argh", "ˈɑ*ɹɡ"], [/^a+g+h+$/, "agh", "ˈɑ*ɡ"], [/^h+m+$/, "hmm", "hˈʌm~"], [/^m{2,}$/, "mm", "m*"],
   [/^p+s{2,}t+$/, "psst", "ps*t"], [/^e{2,}k+$/, "eek", "ˈi*k"], [/^e{3,}$/, "eee", "ˈi*"],
   [/^o+w+$/, "ow", "ˈa*ʊ"], [/^o+u+c+h+$/, "ouch", "ˈa*ʊtʃ"], [/^o{2,}f+$/, "oof", "ˈu*f"],
   [/^a+h+$/, "ah", "ˈɑ*"], [/^o{2,}h+$/, "ooh", "ˈu*"], [/^o+h+$/, "oh", "ˈo*ʊ"], [/^a+w+$/, "aw", "ˈɔ*"],
@@ -1300,7 +1301,8 @@ function feelWord(w) {
     if (!re.test(s)) continue;
     const extra = Math.max(0, s.length - base.length);
     if (extra < (when === "always" ? 0 : when === "word" ? 2 : 1)) return null;
-    const ipaOut = ipa.replace("*", "ː".repeat(1 + Math.min(extra, 3)));
+    const n = 1 + Math.min(extra, 3);
+    const ipaOut = ipa.replace("*", "ː".repeat(n)).replace(/(.)~/, (m0, c) => c.repeat(n));
     return { word: w, say: "/" + ipaOut + "/", ipa: ipaOut, feel: true };
   }
   return null;
