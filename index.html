@@ -205,6 +205,10 @@ label.set{display:block;margin:12px 0 4px;font-size:14px;color:var(--mut)}
     <div id="packList"></div>
   </div>
   <div class="card">
+    <label class="packrow"><input type="checkbox" id="moodOn"><span><b>🎭 Feeling in Bella's voice</b><br><span class="mut">Lines that are shouted, whispered, sobbed or gasped are read louder, softer, slower or faster. Only the words in quotation marks change.</span></span></label>
+    <div class="mut" id="moodMsg" style="margin-top:6px"></div>
+  </div>
+  <div class="card">
     <label class="set">Speed: <b id="rateV">1.0×</b></label>
     <input id="rate" type="range" min="0.6" max="2" step="0.05" value="1" style="width:100%">
     <label class="set">Sleep timer</label>
@@ -336,14 +340,32 @@ async function speakCharacter(t, spec, text, segs) {
   const { waveform } = await t.model({ input_ids, style: new Tensor("float32", style, [1, 256]), speed: new Tensor("float32", [spec.s / spec.p], [1]) });
   return { audio: resample(waveform.data, spec.p), sampling_rate: 24000 };
 }
+/* A part with feelings: each piece in its own mood (speed, pitch, loudness), joined with a short breath between */
+async function speakMoods(t, spec, pieces, moods) {
+  const parts = [], gap = new Float32Array(Math.round(24000 * 0.12));
+  for (const pc of pieces) {
+    const m = (pc.mood && moods[pc.mood]) || { s: 1, p: 1, g: 1 };
+    const out = await speakCharacter(t, { voices: spec.voices, p: spec.p * m.p, s: spec.s * m.s }, pc.text, pc.segs);
+    let a = out.audio, peak = 0;
+    for (let i = 0; i < a.length; i++) peak = Math.max(peak, Math.abs(a[i]));
+    const g = peak * m.g > 0.98 ? 0.98 / peak : m.g;          // louder, but never distorted
+    if (g !== 1) { a = Float32Array.from(a, x => x * g); }
+    if (parts.length) parts.push(gap);
+    parts.push(a);
+  }
+  const all = new Float32Array(parts.reduce((n, a) => n + a.length, 0)); let o = 0;
+  for (const a of parts) { all.set(a, o); o += a.length; }
+  return { audio: all, sampling_rate: 24000 };
+}
 onmessage = async e => {
-  const { id, text, voice, segs } = e.data;
+  const { id, text, voice, segs, pieces, moods } = e.data;
   try {
     const t = await load();
     if (!text) return postMessage({ id });
     let out;
     const spec = parseSpec(voice);
-    if (spec.voices.length > 1 || spec.p !== 1 || spec.s !== 1) out = await speakCharacter(t, spec, text, segs);
+    if (pieces && pieces.length) out = await speakMoods(t, spec, pieces, moods);
+    else if (spec.voices.length > 1 || spec.p !== 1 || spec.s !== 1) out = await speakCharacter(t, spec, text, segs);
     else {
       if (segs && segs.length) { try { out = await speakSegs(t, voice, segs); } catch (err) { console.warn("custom names failed, using plain", err); } }
       if (!out) out = await t.generate(text, { voice, speed: 1 });
@@ -897,15 +919,16 @@ function idleWorkerCheck() {
 }
 function synth(text, prio) {
   const f = ttsFor(text);
-  return new Promise((res, rej) => { const j = { id: ++jobId, text: f.text, src: text, segs: f.segs, voice: voiceId(), res, rej }; prio ? jobs.unshift(j) : jobs.push(j); pump(); });
+  const mp = moodPieces(text), pieces = mp && mp.map(p => { const g = ttsFor(p.text); return { text: g.text, segs: g.segs, mood: p.mood }; });
+  return new Promise((res, rej) => { const j = { id: ++jobId, text: f.text, src: text, segs: f.segs, pieces, voice: voiceId(), res, rej }; prio ? jobs.unshift(j) : jobs.push(j); pump(); });
 }
-function pump() { if (busy || !jobs.length) return; busy = true; const j = jobs.shift(); pending.set(j.id, j); getWorker().postMessage({ id: j.id, text: j.text, voice: j.voice, segs: j.segs || null }); }
+function pump() { if (busy || !jobs.length) return; busy = true; const j = jobs.shift(); pending.set(j.id, j); getWorker().postMessage({ id: j.id, text: j.text, voice: j.voice, segs: j.segs || null, pieces: j.pieces || null, moods: MOODS }); }
 
 /* --- Saved audio (phone storage). Same voice+text → same file, so nothing is ever generated twice --- */
 const CACHE = "bella-audio-v1", CURL = "https://audio.readaloud.local/";
 async function sha(s) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
 // Audio file name = voice + text (+ any custom pronunciations used), so fixing a name only re-makes the parts that contain it
-const chunkKey = k => voiceId() + "|" + chunks[k].text + ttsFor(chunks[k].text).sig;
+const chunkKey = k => voiceId() + "|" + chunks[k].text + ttsFor(chunks[k].text).sig + moodSig(chunks[k].text);
 async function chunkHash(k) { const c = chunks[k]; if (!PRON) pronBuild(); const hv = voiceId() + PRON.ver; if (!c.h || c.hv !== hv) { c.h = await sha(chunkKey(k)); c.hv = hv; } return c.h; }
 let cacheP = null; const openCache = () => cacheP || (cacheP = caches.open(CACHE));
 /* Imported PC packs are stored as ONE file each (no unpacking into thousands of pieces); parts are read as slices of it */
@@ -1187,8 +1210,12 @@ $("#dlDel").onclick = async () => {
 /* PC route: export the book's parts list → PC makes MP3s → import them here */
 $("#pcExport").onclick = async () => {
   if (!book) return;
-  const parts = []; for (let k = 0; k < chunks.length; k++) parts.push({ file: (await chunkHash(k)) + ".mp3", text: chunks[k].text, key: chunkKey(k), say: pcSay(chunks[k].text) });
-  const blob = new Blob([JSON.stringify({ app: "read-aloud", title: book.title, voice: voiceId(), parts })], { type: "application/json" });
+  const parts = []; for (let k = 0; k < chunks.length; k++) {
+    const part = { file: (await chunkHash(k)) + ".mp3", text: chunks[k].text, key: chunkKey(k), say: pcSay(chunks[k].text) };
+    const mp = moodPieces(chunks[k].text); if (mp) part.pieces = mp.map(p => ({ say: pcSay(p.text), mood: p.mood }));   // read by maker 5.2+
+    parts.push(part);
+  }
+  const blob = new Blob([JSON.stringify({ app: "read-aloud", title: book.title, voice: voiceId(), moods: MOODS, parts })], { type: "application/json" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = book.title.replace(/[^\w\- ]+/g, "").slice(0, 60).trim() + ".readaloud.json"; a.click();
 };
 $("#pcImport").onchange = async e => {
@@ -1307,6 +1334,58 @@ function feelWord(w) {
   }
   return null;
 }
+/* ===== Feeling in Bella's voice: a line that's shouted, whispered, sobbed or gasped is read that way =====
+   Only words inside quotation marks change; the narration around them stays in Bella's normal voice.
+   The mood comes from the words next to the quote ("she whispered", "he roared"), or a quote SHOUTED IN CAPITALS.
+   s = speed, p = pitch, g = loudness. These numbers also go to the PC/Mac maker inside the book list.
+   Change MOOD_VER when changing them, so the parts they affect are re-made. */
+const MOODS = { shout: { s: 1.08, p: 1.05, g: 1.35 }, whisper: { s: 0.92, p: 0.98, g: 0.55 },
+                sad: { s: 0.88, p: 0.97, g: 0.8 }, scared: { s: 1.1, p: 1.04, g: 0.95 } };
+const MOOD_VER = "m1";
+const v_ = w => `${w}(?:s|es|ed|d|ing)?`;     // "whisper" → whisper, whispers, whispered, whispering
+const MOOD_TAGS = [
+  ["shout", new RegExp(`\\b(?:${["scream", "shout", "yell", "roar", "bellow", "shriek", "howl", "thunder", "bawl", "holler", "snarl", "bark"].map(v_).join("|")}|cr(?:y|ies|ied) out)\\b`, "i")],
+  ["whisper", new RegExp(`\\b(?:${["whisper", "murmur", "mutter", "mumbl", "hiss"].map(v_).join("|")}|breath(?:es|ed)|under (?:his|her|their|my|your|its) breath|softly|quietly)\\b`, "i")],
+  ["scared", new RegExp(`\\b(?:${["gasp", "stammer", "stutter", "trembl", "quaver"].map(v_).join("|")}|nervously|fearfully|breathlessly|shakily)\\b`, "i")],
+  ["sad", new RegExp(`\\b(?:${["sob", "sobb", "whimper", "sniffl", "sigh", "wail", "weep"].map(v_).join("|")}|wept|tearfully|sadly|mournfully|cr(?:y|ies|ied|ying))\\b`, "i")]
+];
+// “double”, "straight" and ‘single’ quotes (a ’ followed by a letter is an apostrophe, not the end of the quote)
+const QUOTE_RE = /“[^”]*”|"[^"]*"|‘(?:[^’]|’(?=\p{L}))*’(?!\p{L})/gu;
+function moodOfQuote(q, before, after) {
+  for (const tag of [after, before]) {
+    for (const [mood, re] of MOOD_TAGS) {
+      if (!re.test(tag)) continue;
+      if (mood === "sad" && /\bcr(?:y|ies|ied|ying)\b/i.test(tag) && q.includes("!")) return "shout";   // "Look out!" she cried
+      return mood;
+    }
+  }
+  if (q.includes("!") && (/\b[A-Z]{3,}\b/.test(q) || /\b[A-Z]{2,}\s+[A-Z]{2,}\b/.test(q))) return "shout";   // "GET OUT!"
+  if (/!!/.test(q)) return "shout";
+  return null;
+}
+/* Split a part into pieces: [{ text, mood }]. null = no feeling found (the part is read in one go, as before) */
+function moodPieces(text) {
+  if (!PRON) pronBuild();
+  if (!PRON.mood) return null;
+  const qs = [...text.matchAll(QUOTE_RE)]; if (!qs.length) return null;
+  const pieces = []; let last = 0, any = false, prevMood = null;
+  const push = (t, mood) => { if (!t) return; const prev = pieces[pieces.length - 1];
+    if (prev && (prev.mood === mood || !t.trim())) prev.text += t; else pieces.push({ text: t, mood }); };
+  qs.forEach((m, i) => {
+    const qStart = m.index, qEnd = m.index + m[0].length;
+    const nextStart = i + 1 < qs.length ? qs[i + 1].index : text.length, prevEnd = i ? qs[i - 1].index + qs[i - 1][0].length : 0;
+    const after = text.slice(qEnd, nextStart).split(/[.!?;](?:\s|$)/)[0].slice(0, 80);
+    const before = text.slice(prevEnd, qStart).split(/[.!?;]\s/).pop().slice(-80);
+    let mood = moodOfQuote(m[0], before, after);
+    // "Run," she whispered. "They're coming." - the same speaker carries on in the same way
+    if (!mood && i && prevMood && text.slice(prevEnd, qStart).trim().length < 60) mood = prevMood;
+    prevMood = mood; if (mood) any = true;
+    push(text.slice(last, qStart), null); push(m[0], mood); last = qEnd;
+  });
+  push(text.slice(last), null);
+  return any ? pieces.filter(p => p.text.trim()) : null;
+}
+const moodSig = text => { const ps = moodPieces(text); return ps ? `|${MOOD_VER}:` + ps.map(p => (p.mood || "n") + p.text.length).join(",") : ""; };
 function respellToIpa(say) {
   say = (say || "").trim(); if (/^\/.+\/$/.test(say)) return say.slice(1, -1);
   const V = [["eye", "aɪ"], ["igh", "aɪ"], ["air", "ɛɹ"], ["eer", "ɪɹ"], ["ear", "ɪɹ"], ["oor", "ʊɹ"], ["yoo", "juː"], ["ah", "ɑː"], ["aw", "ɔː"],
@@ -1347,13 +1426,13 @@ function respellToIpa(say) {
 const stripAcc = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
 let PRON = null;
 function pronUser() { return store.get("pron", {}); }
-function pronPacks() { const o = store.get("packs", {}); for (const k of [...Object.keys(PACKS), "feel"]) if (!(k in o)) o[k] = true; return o; }
+function pronPacks() { const o = store.get("packs", {}); for (const k of [...Object.keys(PACKS), "feel", "mood"]) if (!(k in o)) o[k] = true; return o; }
 function pronBuild() {
   const entries = new Map(), on = pronPacks();
   for (const [id, p] of Object.entries(PACKS)) if (on[id]) for (const [w, say] of Object.entries(p.words)) entries.set(stripAcc(w).toLowerCase(), { word: w, say });
   for (const [w, say] of Object.entries(pronUser())) entries.set(stripAcc(w).toLowerCase(), { word: w, say, mine: true });
   for (const e of entries.values()) e.ipa = respellToIpa(e.say);
-  PRON = { entries, feel: !!on.feel, ver: Math.random().toString(36).slice(2, 8) };
+  PRON = { entries, feel: !!on.feel, mood: !!on.mood, ver: Math.random().toString(36).slice(2, 8) };
   if (book) chunks.forEach(c => c.h = null);
 }
 /* Find listed names in a piece of text with a simple word-by-word lookup (no giant search pattern —
@@ -1441,6 +1520,12 @@ function renderPron() {
     $("#myWords").appendChild(row);
   }
 }
+$("#moodOn").checked = pronPacks().mood;
+$("#moodOn").onchange = async ev => {
+  const o = pronPacks(); o.mood = ev.target.checked; store.set("packs", o); store.set("pronT", Date.now()); syncSoon(); pronBuild();
+  if (book && chunks.length) await updateCost();
+  $("#moodMsg").textContent = "Saved ✓ " + (ev.target.checked ? "Lines with feeling will be re-made the next time they're read." : "Lines go back to Bella's normal voice.");
+};
 async function pronChanged() {
   store.set("pronT", Date.now()); syncSoon();
   pronBuild(); renderPron();
